@@ -28,7 +28,14 @@ def safe_next(value: str | None) -> str:
 
 
 def _page(text: str, status: int) -> HTMLResponse:
-    return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>CodeAtlas</title><p>{text}</p>", status_code=status)
+    """A sign-in result page in the look of the sign-in screen (docs/gui-spec.md, Sign-in). `text` is fixed HTML."""
+    return HTMLResponse(
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · CodeAtlas</title>'
+        '<script src="/static/theme.js"></script><link rel="stylesheet" href="/static/tokens.css">'
+        '<link rel="stylesheet" href="/static/style.css"></head><body class="signed-out"><main id="main">'
+        '<div class="signin"><div class="signin-card"><div class="brand"><span>CodeAtlas</span></div>'
+        f'<h1>Sign in</h1><p>{text}</p></div></div></main></body></html>', status_code=status)
 
 
 def _refuse(ctx, addr: str, reason: str, audited: bool = False) -> HTMLResponse:
