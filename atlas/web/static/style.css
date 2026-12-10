@@ -1,1 +1,20 @@
-body{font-family:system-ui,sans-serif;margin:0;color:#111}
+/* Minimal proof-of-concept styling: readable, nothing more. The redesign replaces this file. */
+body{font-family:system-ui,sans-serif;margin:0;color:#111;font-size:15px;line-height:1.4}
+header{border-bottom:1px solid #999;padding:6px 12px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+nav a{margin-right:12px}
+main{padding:12px;max-width:1200px}
+table{border-collapse:collapse;margin:8px 0}
+th,td{border:1px solid #bbb;padding:3px 8px;text-align:left;vertical-align:top}
+form{margin:8px 0}
+label{display:block;margin:4px 0}
+input,select,textarea,button{font:inherit}
+textarea{width:100%;max-width:900px;font-family:ui-monospace,monospace}
+button{margin:2px 4px 2px 0}
+button.danger{color:#a00}
+pre,code{font-family:ui-monospace,monospace;background:#f3f3f3}
+pre{padding:8px;overflow:auto;max-width:100%}
+.error{color:#a00}
+.notice,.hint,.empty{color:#444}
+.secret{border:2px solid #a60;padding:8px;margin:8px 0}
+.secret code{display:block;word-break:break-all;margin:6px 0}
+details{margin:4px 0}
