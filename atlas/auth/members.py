@@ -83,7 +83,8 @@ class db_reader:
 
 # ---------------------------------------------------------------------- allow-list
 def allowlist(db, settings) -> list[dict]:
-    rows = [{"email": r["email_norm"], "note": r["note"], "added_at": r["added_at"], "configured": False}
+    rows = [{"email": r["email_norm"], "note": r["note"], "added_at": r["added_at"],
+             "configured": r["email_norm"] in settings.admin_emails}
             for r in db.all("SELECT * FROM allowlist ORDER BY email_norm")]
     listed = {r["email"] for r in rows}
     rows += [{"email": e, "note": "administrator from configuration", "added_at": None, "configured": True}
