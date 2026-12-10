@@ -275,7 +275,9 @@ def search(store: Store, embedder, query: str = "", signature: str = "", kind: s
             f"SELECT * FROM (SELECT rowid AS id, bm25({t}, 4.0, 1.0, 2.0, 1.0) AS b FROM {t} WHERE {t} MATCH ? "
             "ORDER BY b LIMIT 400)" for t in tables)
         rows = db.execute(
-            f"""SELECT h.id FROM ({hits}) h JOIN symbols s ON s.id=h.id JOIN symbol_versions sv ON sv.symbol_id=h.id
+            # CROSS JOIN fixes the join order: start from the few hundred hits, never from the releases' entries
+            f"""SELECT h.id FROM ({hits}) h CROSS JOIN symbols s ON s.id=h.id
+                CROSS JOIN symbol_versions sv ON sv.symbol_id=h.id
                 WHERE {' AND '.join(where)} ORDER BY h.b, h.id LIMIT 100""", [fq] * len(tables) + args).fetchall()
         out = [r[0] for r in rows]
         pool.extend(out)
