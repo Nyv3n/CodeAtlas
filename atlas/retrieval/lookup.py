@@ -99,9 +99,7 @@ class Atlas:
         out = []
         for e in self.scope.entries:
             vs = self.store.versions(e.library_id)
-            counts = {r[0]: r[1] for r in self.store.db.execute(
-                "SELECT version_id, COUNT(*) FROM symbol_versions WHERE version_id IN "
-                "(SELECT id FROM versions WHERE lib_id=?) GROUP BY version_id", (e.library_id,))}
+            counts = {v["id"]: self.store.release_size(v["id"]) for v in vs}
             out.append({"name": e.alias, "language": e.language, "latest": vs[-1]["version"] if vs else None,
                         **({"pinned": e.pinned_version} if e.pinned_version else {}),
                         "versions": [{"version": v["version"], "symbols": counts.get(v["id"], 0),
@@ -174,11 +172,15 @@ class Atlas:
         db = self.store.db
         path = t["owner"] + "." + t["name"] if t["owner"] else t["name"]
         vis = "" if include_private else "AND visibility IN ('public','protected')"
-        members = db.execute(f"SELECT * FROM scoped WHERE lib_id=? AND package=? AND owner=? {vis} "
-                             "ORDER BY kind, line_start", (t["lib_id"], t["package"], path)).fetchall()
+        # the members are found by owner first (index sym_owner); asking the view directly lets the ORDER BY talk
+        # the planner into walking every entry of the library
+        members = db.execute(
+            f"SELECT * FROM scoped WHERE id IN (SELECT id FROM symbols WHERE lib_id=? AND package=? AND owner=? {vis}) "
+            "ORDER BY kind, line_start", (t["lib_id"], t["package"], path)).fetchall()
         subtypes = [r for r in db.execute(
-            f"SELECT fqn, extends FROM scoped WHERE lib_id=? AND kind IN {CLASSLIKE_KINDS_SQL} "
-            "AND extends LIKE ?", (t["lib_id"], f"%{t['name']}%")).fetchall()
+            # candidates by name from the library's types first (index sym_kind), scope membership only for those
+            f"SELECT fqn, extends FROM scoped WHERE id IN (SELECT id FROM symbols WHERE lib_id=? "
+            f"AND kind IN {CLASSLIKE_KINDS_SQL} AND extends LIKE ?)", (t["lib_id"], f"%{t['name']}%")).fetchall()
             if re.search(r"(?<![\w.])" + re.escape(t["name"]) + r"(?!\w)", strip_generics(" ".join(json.loads(r["extends"]))))]
         out = {
             "fqn": t["fqn"], "kind": t["kind"], "declaration": t["signature"],
