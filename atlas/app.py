@@ -52,6 +52,36 @@ class Ctx:
         self.db.close()
 
 
+def cleanup(ctx: Ctx) -> dict:
+    """Retention (FR-041): old request history and audit entries, dead credentials, sessions and flow records."""
+    import time
+
+    from .retrieval import hints
+    from .security import audit
+    now = time.time()
+    out = {"requests": hints.purge(ctx.db, ctx.settings.retention_requests_days),
+           "audit": audit.purge(ctx.db, ctx.settings.retention_audit_days), "credentials": ctx.creds.purge()}
+    with ctx.db.write() as w:
+        w.execute("DELETE FROM web_sessions WHERE expires_at < ?", (now,))
+        w.execute("DELETE FROM auth_transactions WHERE expires_at < ?", (now,))
+        w.execute("DELETE FROM authorization_codes WHERE expires_at < ?", (now - 3600,))
+        w.execute("DELETE FROM device_authorizations WHERE expires_at < ?", (now - 3600,))
+        w.execute("DELETE FROM jobs WHERE finished_at < ?", (now - 30 * 86400,))
+    return out
+
+
+async def _housekeeping(ctx: Ctx) -> None:
+    import logging
+
+    import anyio
+    while True:
+        try:
+            await anyio.to_thread.run_sync(cleanup, ctx)
+        except Exception:
+            logging.getLogger("atlas").exception("housekeeping failed")
+        await anyio.sleep(3600)
+
+
 async def healthz(request):
     return JSONResponse({"status": "ok"})
 
@@ -80,10 +110,14 @@ def create_app(settings: Settings, **ctx_args) -> Starlette:
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
+        import anyio
         async with contextlib.AsyncExitStack() as stack:
             for ls in lifespans:
                 await stack.enter_async_context(ls(ctx))
+            tg = await stack.enter_async_context(anyio.create_task_group())
+            tg.start_soon(_housekeeping, ctx)
             yield
+            tg.cancel_scope.cancel()
         ctx.close()
 
     app = Starlette(routes=routes, lifespan=lifespan)
