@@ -43,6 +43,8 @@ class Store:
         self.embedder = embedder
         self._vec: dict[int, tuple[int, np.ndarray, np.ndarray]] = {}   # lib_id -> (index_gen, ids, matrix)
         self._vec_lock = threading.Lock()
+        self._sizes: dict[int, tuple[int, int]] = {}   # release id -> (library generation, entries)
+        self._masks: dict[int, tuple[int, np.ndarray]] = {}   # release id -> (generation, rows of the matrix in it)
 
     @property
     def db(self):
@@ -66,6 +68,35 @@ class Store:
         return {r[0]: (r[1], r[2]) for r in self.db.execute(
             f"SELECT v.id, l.language, v.language_version FROM versions v JOIN libraries l ON l.id=v.lib_id "
             f"WHERE v.id IN ({ids})")}
+
+    def release_size(self, version_id: int) -> int:
+        """Number of entries of a release, remembered until its library changes."""
+        r = self.db.execute("""SELECT v.lib_id, l.index_gen FROM versions v JOIN libraries l ON l.id=v.lib_id
+                               WHERE v.id=?""", (version_id,)).fetchone()
+        if r is None:
+            return 0
+        hit = self._sizes.get(version_id)
+        if hit is None or hit[0] != r["index_gen"]:
+            n = self.db.execute("SELECT COUNT(*) FROM symbol_versions WHERE version_id=?", (version_id,)).fetchone()[0]
+            if len(self._sizes) > 10_000:
+                self._sizes.clear()
+            hit = self._sizes[version_id] = (r["index_gen"], n)
+        return hit[1]
+
+    def vector_mask(self, lib_id: int, version_id: int) -> np.ndarray:
+        """For each row of the library's vector matrix: does that entry exist in this release? Remembered until
+        the library changes."""
+        ids, _ = self.vectors(lib_id)
+        gen = self.db.execute("SELECT index_gen FROM libraries WHERE id=?", (lib_id,)).fetchone()
+        gen = gen[0] if gen else -1
+        hit = self._masks.get(version_id)
+        if hit is None or hit[0] != gen or len(hit[1]) != len(ids):
+            own = np.fromiter((r[0] for r in self.db.execute(
+                "SELECT symbol_id FROM symbol_versions WHERE version_id=?", (version_id,))), dtype=np.int64)
+            if len(self._masks) > 2_000:
+                self._masks.clear()
+            hit = self._masks[version_id] = (gen, np.isin(ids, own))
+        return hit[1]
 
     def versions_of(self, symbol_id: int) -> list[str]:
         rows = self.db.execute("""SELECT v.version FROM symbol_versions sv JOIN versions v ON v.id=sv.version_id

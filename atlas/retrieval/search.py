@@ -103,6 +103,8 @@ def signature_score(q_params, q_ret, row) -> float:
 # Tuned on 16 hand-written cases over the evaluation library (sketch: MRR 0.66 -> 0.83; semantic x3 with descriptions: query MRR
 # 0.80 -> 0.86); see the README.
 RANKER_WEIGHTS = {"sketch": 3.0, "semantic": 3.0}
+# In-scope entries up to which the signature ranker scores every callable (see search()).
+SIGNATURE_SCAN_MAX = 50_000
 # Deprecated entries rank a little lower so that a live alternative wins a close call. Not more: when a whole subsystem
 # is deprecated (the evaluation library's command package) it is still the answer to "how do I register a command", and at 0.75 it sank
 # below unrelated entries (the proof of concept's calibrate_types, "register a command" kind=type: #14 at 0.75, #2 at 0.9). Results
@@ -192,47 +194,95 @@ def search(store: Store, embedder, query: str = "", signature: str = "", kind: s
     if package:
         where.append("s.package LIKE ?")
         args.append(package + "%")
-    allowed = {r["id"]: r for r in db.execute(
-        f"""SELECT s.*, sv.usage_count, sv.file, sv.line_start, sv.version_id, v.version AS lib_version,
-                   {alias_sql(aliases or {})} AS lib,
-                   l.language AS lib_language, v.language_version AS lib_language_version
-            FROM symbol_versions sv JOIN symbols s ON s.id=sv.symbol_id JOIN versions v ON v.id=sv.version_id
-            JOIN libraries l ON l.id=v.lib_id WHERE {' AND '.join(where)}""", args)}
-    if not allowed:
+    # The entries a request may return are those matching `where`. They are never loaded as a whole: each ranker
+    # produces candidate ids, and only candidates are read (and thereby checked against scope and filters) here.
+    row_sql = f"""SELECT s.*, sv.usage_count, sv.file, sv.line_start, sv.version_id, v.version AS lib_version,
+                         {alias_sql(aliases or {})} AS lib,
+                         l.language AS lib_language, v.language_version AS lib_language_version
+                  FROM symbol_versions sv JOIN symbols s ON s.id=sv.symbol_id JOIN versions v ON v.id=sv.version_id
+                  JOIN libraries l ON l.id=v.lib_id WHERE {' AND '.join(where)}"""
+    allowed: dict[int, object] = {}     # candidate id -> row, for candidates that are in scope
+    seen: set[int] = set()              # candidate ids already looked up
+
+    def admit(ids) -> None:
+        todo = [int(i) for i in ids if int(i) not in seen]
+        seen.update(todo)
+        for i in range(0, len(todo), 500):
+            chunk = ",".join(map(str, todo[i:i + 500]))
+            for r in db.execute(f"{row_sql} AND s.id IN ({chunk})", args):
+                allowed[r["id"]] = r
+
+    scoped = db.execute(f"""SELECT v.id, v.lib_id, l.language FROM versions v JOIN libraries l ON l.id=v.lib_id
+                            WHERE v.id IN ({','.join(str(int(v)) for v in scope)})""").fetchall()
+    if not scoped:
         return []
 
     rankings: list[list[int]] = []
     names: list[str] = []
     info = info if info is not None else {}
 
-    sims: dict[int, float] = {}   # cosine of each entry to the request (sketch+query, else query): confidence
+    sims: list = []   # (ids, cosines) of the request (sketch+query, else query) to every vector: confidence
+    pool: list[int] = []   # the vector rankers' wider candidate lists, for the signature ranker on large scopes
 
-    lib_ids = sorted({r["lib_id"] for r in allowed.values()})
+    lib_ids = sorted({r["lib_id"] for r in scoped})
+
+    def similarity(sid: int) -> float | None:
+        if not sims:
+            return None
+        hit = np.nonzero(sims[0] == sid)[0]
+        return float(sims[1][hit[0]]) if len(hit) else None
 
     def by_vector(text: str) -> list[int]:
-        parts = [store.vectors(lib) for lib in lib_ids]
-        parts = [(ids, mat) for ids, mat in parts if len(ids)]
+        parts = []
+        for lib in lib_ids:
+            ids, mat = store.vectors(lib)
+            if len(ids):
+                mask = None
+                for r in scoped:
+                    if r["lib_id"] == lib:
+                        m = store.vector_mask(lib, r["id"])
+                        mask = m if mask is None else (mask | m)
+                parts.append((ids, mat, mask))
         if not parts:
             return []
         q = embedder.query(text)
         ids = np.concatenate([p[0] for p in parts])
         cos = np.concatenate([p[1] @ q for p in parts])
         if not sims:
-            sims.update(zip((int(i) for i in ids), (float(c) for c in cos)))
-        order = np.argsort(-cos)
-        return [int(ids[i]) for i in order[:600] if int(ids[i]) in allowed][:100]
+            sims.extend((ids, cos))
+        # rank the vectors of in-scope releases only (a library's matrix also holds its other releases' entries)
+        ranked = np.where(np.concatenate([p[2] for p in parts]), cos, -np.inf)
+        k = min(600, int(np.count_nonzero(ranked > -np.inf)))
+        if k == 0:
+            return []
+        best = np.argpartition(-ranked, k - 1)[:k] if k < len(ranked) else np.nonzero(ranked > -np.inf)[0]
+        order = best[np.lexsort((best, -ranked[best]))]      # by similarity, ties in stored order
+        cand = [int(ids[i]) for i in order]
+        pool.extend(cand[:300])
+        out: list[int] = []
+        for i in range(0, len(cand), 150):                   # filters (kind, package, ...) are applied by reading
+            admit(cand[i:i + 150])
+            out += [sid for sid in cand[i:i + 150] if sid in allowed]
+            if len(out) >= 100:
+                break
+        return out[:100]
 
     def by_keyword(fq: str) -> list[int]:
-        hits = []   # (bm25, entry id) from each in-scope library's own table
-        for lib in lib_ids:
-            t = fts_table(lib)
-            hits += [(r[1], r[0]) for r in db.execute(
-                f"SELECT rowid, bm25({t}, 4.0, 1.0, 2.0, 1.0) FROM {t} WHERE {t} MATCH ? ORDER BY 2 LIMIT 400", (fq,))]
-        hits.sort()
-        return [sid for _, sid in hits if sid in allowed][:100]
+        # each in-scope library's own table gives its best 400; scope, filters, order and the cut to 100 happen
+        # inside the one statement
+        tables = [fts_table(lib) for lib in lib_ids]
+        hits = " UNION ALL ".join(
+            f"SELECT * FROM (SELECT rowid AS id, bm25({t}, 4.0, 1.0, 2.0, 1.0) AS b FROM {t} WHERE {t} MATCH ? "
+            "ORDER BY b LIMIT 400)" for t in tables)
+        rows = db.execute(
+            f"""SELECT h.id FROM ({hits}) h JOIN symbols s ON s.id=h.id JOIN symbol_versions sv ON sv.symbol_id=h.id
+                WHERE {' AND '.join(where)} ORDER BY h.b, h.id LIMIT 100""", [fq] * len(tables) + args).fetchall()
+        out = [r[0] for r in rows]
+        pool.extend(out)
+        return out
 
     if not language:
-        langs = {r["lib_language"] for r in allowed.values()}
+        langs = {r["language"] for r in scoped}
         language = langs.pop() if len(langs) == 1 else None
     sketch = parse_sketch(code, language)
     info["sketch"] = sketch
@@ -256,11 +306,23 @@ def search(store: Store, embedder, query: str = "", signature: str = "", kind: s
     q_params, q_ret = parse_signature(signature)
     sig_scores = {}
     if q_params is not None or q_ret is not None:
-        for sid, row in allowed.items():
+        # The signature ranker scores callables by shape. Up to SIGNATURE_SCAN_MAX in-scope entries it looks at all
+        # of them (as the proof of concept did); above that, and when another ranker ran, at that ranker's
+        # candidates only: on a large scope thousands of entries share any given shape, so the shape alone ranks
+        # nothing and a full scan per request would cost seconds.
+        size = sum(store.release_size(int(v)) for v in scope)
+        if size <= SIGNATURE_SCAN_MAX or not rankings:
+            sig_rows = db.execute(f"{row_sql} AND s.kind IN ('method','constructor')", args)
+        else:
+            admit(pool)
+            sig_rows = [allowed[sid] for sid in dict.fromkeys(pool) if sid in allowed]
+            info["signature_scope"] = "candidates"
+        for row in sig_rows:
             if row["kind"] in ("method", "constructor"):
                 sc = signature_score(q_params, q_ret, row)
                 if sc >= 0.5:
-                    sig_scores[sid] = sc
+                    sig_scores[row["id"]] = sc
+                    allowed.setdefault(row["id"], row)
         rankings.append(sorted(sig_scores, key=lambda k: -sig_scores[k])[:100])
         names.append("signature")
 
@@ -272,6 +334,7 @@ def search(store: Store, embedder, query: str = "", signature: str = "", kind: s
             fused[sid] = fused.get(sid, 0.0) + RANKER_WEIGHTS.get(name, 1.0) / (60 + pos)
             ranks.setdefault(sid, {})[name] = pos + 1
     rrf = dict(fused)
+    admit(fused)
     factors: dict[int, dict[str, float]] = {}
     for sid in list(fused):
         row = allowed[sid]
@@ -306,9 +369,10 @@ def search(store: Store, embedder, query: str = "", signature: str = "", kind: s
             r["summary"] = d   # written by an agent: a hint, the source is the truth
     if sims:
         for r, sid in zip(out, top):
-            if sid in sims:
-                r["similarity"] = round(sims[sid], 3)
-                r["match"] = match_label(sims[sid], label_mode(r["kind"], bool(code.strip())))
+            sim = similarity(sid)
+            if sim is not None:
+                r["similarity"] = round(sim, 3)
+                r["match"] = match_label(sim, label_mode(r["kind"], bool(code.strip())))
         # the best of the returned results, not the first: fusion can put a closer match at #2
         labels = [r["match"] for r in out if "match" in r]
         info["best_match"] = max(labels, key=LABEL_ORDER.index) if labels else None
