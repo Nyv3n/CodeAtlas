@@ -1,0 +1,39 @@
+# Exact runtime pins (Python 3.14, linux/amd64). Vetted 2026-12-10, see requirements/MANIFEST.md.
+# sha256 hashes are added once the wheels are in docker/wheelhouse/ (task T101); the image build
+# installs with --no-index --require-hashes and fails on any mismatch.
+mcp==2.3.0
+mcp-types==2.3.0
+starlette==1.10.0
+uvicorn==0.55.0
+anyio==4.16.0
+h11==0.16.0
+click==8.5.1
+pydantic==2.14.4
+pydantic-core==2.50.5
+annotated-types==0.8.0
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+PyJWT==2.15.1
+cryptography==51.0.1
+cffi==2.1.1
+pycparser==3.12
+httpx2==2.18.0
+httpcore2==2.18.0
+truststore==0.10.5
+idna==3.21
+python-multipart==0.0.34
+sse-starlette==3.7.1
+jsonschema==4.26.0
+jsonschema-specifications==2025.9.1
+referencing==0.37.0
+rpds-py==2026.9.1
+attrs==26.1.0
+opentelemetry-api==1.46.1
+tree-sitter==0.27.0
+tree-sitter-java==0.23.5
+tree-sitter-c-sharp==0.24.0
+numpy==2.5.5
+onnxruntime==1.32.0
+protobuf==7.36.2
+flatbuffers==25.12.19
+packaging==26.4
