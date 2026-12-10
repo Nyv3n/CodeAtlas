@@ -1,11 +1,11 @@
-# CodeAtlas service image. Built offline: nothing is fetched from a package index during the build.
-#
-# Before building (see requirements/MANIFEST.md and docs/operations.md):
-#   1. docker/wheelhouse/  holds the wheels of requirements/runtime.lock (the lock file carries their sha256)
-#   2. docker/models/      holds model_optimized.onnx and tokenizer.json
-#   3. the digest below is the one of python:3.14.11-slim-trixie that was vetted
+# CodeAtlas service image. The build fetches three kinds of artefact, each pinned and verified, and nothing else
+# (requirements/MANIFEST.md, decision D-041):
+#   1. the base image, by digest
+#   2. the wheels of requirements/runtime.lock from PyPI, each checked against the sha256 in the lock file
+#   3. the embedding model and tokenizer from one Hugging Face revision, each checked against its sha256
+# A file that does not match stops the build. Needs Docker Engine 24 or newer (BuildKit, for ADD --checksum).
 # Build from the repository root:  docker build -f docker/Dockerfile -t codeatlas:2.0.0 .
-FROM python:3.14.11-slim-trixie@sha256:REPLACE_WITH_VETTED_DIGEST
+FROM python:3.14.11-slim-trixie@sha256:4f5e968fa5626f4e8cd05b669f930d985d25643c98017d71e4a013f42c5debe0
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -21,11 +21,13 @@ RUN groupadd --system --gid 10001 atlas \
 
 WORKDIR /app
 COPY requirements/runtime.lock /tmp/runtime.lock
-RUN --mount=type=bind,source=docker/wheelhouse,target=/wheelhouse,readonly \
-    python -m pip install --no-index --find-links /wheelhouse --require-hashes --no-deps --only-binary=:all: -r /tmp/runtime.lock \
+RUN python -m pip install --index-url https://pypi.org/simple --require-hashes --no-deps --only-binary=:all: -r /tmp/runtime.lock \
  && rm /tmp/runtime.lock
 
-COPY docker/models/model_optimized.onnx docker/models/tokenizer.json /models/
+ADD --checksum=sha256:51f1bd0addd6e859e42c2c8021a5e5461385bb676a649f4b269aa445449f2431 --chmod=444 \
+    https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/model_optimized.onnx /models/model_optimized.onnx
+ADD --checksum=sha256:d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66 --chmod=444 \
+    https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer.json /models/tokenizer.json
 COPY atlas /app/atlas
 
 USER 10001:10001

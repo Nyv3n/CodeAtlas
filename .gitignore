@@ -2,8 +2,6 @@
 .env
 .env.*
 !.env.example
-docker/wheelhouse/
-docker/models/
 data/
 __pycache__/
 .pytest_cache/

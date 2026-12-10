@@ -2,7 +2,5 @@
 *
 !atlas/
 !requirements/runtime.lock
-!docker/wheelhouse/
-!docker/models/
 **/__pycache__/
 **/*.pyc
