@@ -9,7 +9,7 @@ HSTS = (b"strict-transport-security", b"max-age=31536000; includeSubDomains")
 
 
 class SecurityHeaders:
-    """ASGI middleware. Static files may be cached briefly; everything else is `no-store` unless it says otherwise."""
+    """ASGI middleware. Static files are revalidated on every use (ETag), so an upgrade shows at once; everything else is `no-store` unless it says otherwise."""
 
     def __init__(self, app, https: bool = True):
         self.app = app
@@ -26,7 +26,7 @@ class SecurityHeaders:
                 names = {k.lower() for k, _ in headers}
                 headers += [(k, v) for k, v in self.extra if k not in names]
                 if b"cache-control" not in names:
-                    headers.append((b"cache-control", b"public, max-age=300" if static else b"no-store"))
+                    headers.append((b"cache-control", b"no-cache" if static else b"no-store"))
                 message = {**message, "headers": headers}
             await send(message)
         await self.app(scope, receive, send_with_headers)
