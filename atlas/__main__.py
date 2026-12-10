@@ -25,8 +25,13 @@ def cmd_serve(args) -> int:
 
     from . import logs
     from .app import create_app
+    from .db.core import tune_sqlite
     settings = _settings()
     logs.setup(settings.log_level)
+    if not tune_sqlite():   # before the first connection
+        import logging
+        logging.getLogger("atlas").warning("SQLite memory statistics could not be turned off: "
+                                           "concurrent keyword searches will be slower")
     app = create_app(settings)
     uvicorn.run(app, host=settings.listen_host, port=settings.listen_port, log_config=None, access_log=False,
                 server_header=False, date_header=True, proxy_headers=False,
