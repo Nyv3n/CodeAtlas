@@ -18,6 +18,10 @@ GOOGLE_HOSTS = frozenset({"accounts.google.com", "oauth2.googleapis.com", "www.g
                           "openidconnect.googleapis.com"})
 
 
+# hosts a permitted source host hands archive requests to
+COMPANION_OF = {"api.github.com": "github.com", "codeload.github.com": "github.com"}
+
+
 class EgressError(Exception):
     """The request was refused or failed. The message never contains credentials."""
 
@@ -50,7 +54,10 @@ class Egress:
         self._client = httpx2.Client(transport=transport, follow_redirects=False, timeout=timeout, trust_env=False)
 
     def source_host(self, host: str):
-        return self.db.one("SELECT host, platform, internal FROM source_hosts WHERE host=?", (host.lower(),))
+        """The administrator's entry that permits `host`: its own, or the one of the site it serves archives for."""
+        host = host.lower()
+        return self.db.one("SELECT host, platform, internal FROM source_hosts WHERE host=?",
+                           (COMPANION_OF.get(host, host),))
 
     def check(self, url: str) -> None:
         """Raise EgressError unless `url` may be requested."""
