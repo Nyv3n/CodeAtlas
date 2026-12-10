@@ -54,6 +54,7 @@ CREATE TABLE libraries(
   visibility TEXT NOT NULL DEFAULT 'private' CHECK(visibility IN ('private','global')),
   kind TEXT NOT NULL DEFAULT 'library' CHECK(kind IN ('library','workspace')),
   workspace_project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+  index_gen INTEGER NOT NULL DEFAULT 0,   -- bumped whenever the library's entries or vectors change (cache stamp)
   created_at REAL NOT NULL,
   UNIQUE(owner_id, name),
   CHECK(kind='library' OR visibility='private'),

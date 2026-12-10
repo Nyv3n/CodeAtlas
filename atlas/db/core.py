@@ -104,9 +104,15 @@ class Database:
             dst.close()
 
     def close(self) -> None:
-        with self._lock:
-            self._writer.close()
+        """Close this thread's reader first, then the writer: the last connection to close folds the write-ahead
+        log into the database file, and a read-only connection cannot do that."""
         db = getattr(self._local, "db", None)
         if db is not None:
             db.close()
             self._local.db = None
+        with self._lock:
+            try:
+                self._writer.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except sqlite3.Error:
+                pass
+            self._writer.close()
