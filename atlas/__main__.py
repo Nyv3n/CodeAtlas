@@ -53,6 +53,21 @@ def cmd_check_config(args) -> int:
     return 0
 
 
+def cmd_health(args) -> int:
+    """Container health probe: asks the local listener for /healthz. Over built-in TLS the certificate is not
+    verified, because the probe talks to the loopback address, not to the public name."""
+    import ssl
+    import urllib.request
+    settings = _settings()
+    scheme = "https" if settings.tls_cert_file else "http"
+    ctx = ssl._create_unverified_context() if scheme == "https" else None
+    try:
+        with urllib.request.urlopen(f"{scheme}://127.0.0.1:{settings.listen_port}/healthz", timeout=4, context=ctx) as r:
+            return 0 if r.status == 200 else 1
+    except Exception:
+        return 1
+
+
 def cmd_backup(args) -> int:
     from .db.core import Database
     settings = _settings()
@@ -124,6 +139,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="command", required=True)
     sub.add_parser("serve", help="start the service").set_defaults(fn=cmd_serve)
     sub.add_parser("check-config", help="validate configuration and model files").set_defaults(fn=cmd_check_config)
+    sub.add_parser("health", help="probe the running service (container healthcheck)").set_defaults(fn=cmd_health)
     p = sub.add_parser("backup", help="write a consistent snapshot of the whole state")
     p.add_argument("file")
     p.set_defaults(fn=cmd_backup)
