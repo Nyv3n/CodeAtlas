@@ -73,6 +73,7 @@ libraries, Svelte, Vite, pnpm, Caddy, formatter) are recorded in the webmcp-kit 
 | `github.com/tree-sitter/tree-sitter-java` | v0.23.5 | `h1:J9YeMGMwXYlKSP3K4Us8CitC6hjtMjqpeOf2GGo6tig=` / `h1:NRKlI8+EznxA7t1Yt3xtraPk1Wzqh3GAIC46wxvc320=` | https://github.com/tree-sitter/tree-sitter-java | MIT | Java grammar 0.23.5, the version the index was built with |
 | `github.com/tree-sitter/tree-sitter-c-sharp` | v0.24.0 | `h1:CEIvGTEIojr9yS6Hf7A0NSpMAKrD8DCs1L1O+Przjr8=` / `h1:H7/aFm5vR1A8Yn5VIOfLWPdlKuJsMgZ5eDmaJdv8bY0=` | https://github.com/tree-sitter/tree-sitter-c-sharp | MIT | C# grammar 0.24.0, the version the index was built with |
 | `golang.org/x/text` | v0.44.0 | `h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=` / `h1:S4FR1waQ9LbjQTls97SyRjDaUUVkaM+cXwwuG/G+MwY=` | https://pkg.go.dev/golang.org/x/text | BSD-3-Clause | NFD decomposition for the tokenizer (the standard library has none); 7-day minimum age applied; GO-2026-5970 and GO-2026-6629 fixed in earlier releases |
+| `golang.org/x/sync` | v0.25.0 | `h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=` / `h1:sUUOizhqBxiL6pEWpqNLUiaJn1ShEbZ6BBqskPbjZm0=` | https://pkg.go.dev/golang.org/x/sync | BSD-3-Clause | Required by `golang.org/x/text` v0.44.0, so version selection raises the kit's v0.24.0; `errgroup` is compiled in through the MCP SDK. Published 2026-10-15; approved 2026-12-13 |
 
 ### 5.2 Native libraries
 
@@ -86,6 +87,9 @@ libraries, Svelte, Vite, pnpm, Caddy, formatter) are recorded in the webmcp-kit 
 | Image | Pin | Source | Why |
 |---|---|---|---|
 | `gcr.io/distroless/cc-debian13:nonroot` | `sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd` (multi-arch index) | https://github.com/GoogleContainerTools/distroless | Runtime base with glibc, libstdc++ and libgcc_s for ONNX Runtime and the tree-sitter runtime; non-root uid 65532; verify with cosign (keyless, issuer `https://accounts.google.com`, identity `keyless@distroless.iam.gserviceaccount.com`) |
+
+`golang.org/x/tools` v0.52.0 appears in `go.sum` only with its `go.mod` hash (module graph of `golang.org/x/text`); no
+package of it is compiled in.
 
 Rejected: `github.com/shota3506/onnxruntime-purego` (unstable, older runtime). Not yet pinned: the
 `golang:1.27.4-trixie` build-stage digest (needed with the container recipe).
