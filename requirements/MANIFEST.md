@@ -55,3 +55,37 @@ The service verifies the model's sha256 before loading it and refuses to start o
 ## 4. Not part of the build
 
 - Google's OpenID Connect endpoints (runtime, outbound): https://accounts.google.com/.well-known/openid-configuration
+
+## 5. Go rewrite (approved 2026-12-13, vetting date 2026-12-13)
+
+Pins for the Go version of the service, approved by the owner. Go modules come from proxy.golang.org and are
+checked against sum.golang.org through `go.sum`; native libraries are fetched by the image build with
+`ADD --checksum=sha256:`; images are pinned by digest. Shared pins (Go toolchain, SQLite driver, MCP and OAuth
+libraries, Svelte, Vite, pnpm, Caddy, formatter) are recorded in the webmcp-kit submodule's `MANIFEST.md`.
+
+### 5.1 Go modules
+
+| Module | Version | `go.sum` hash (module zip / go.mod) | Source | Licence | Why |
+|---|---|---|---|---|---|
+| `github.com/yalue/onnxruntime_go` | v1.38.0 | `h1:rbEIjA428hAv5QD71NpkH7TT/Sg89cAuj8bRuwt8ZxQ=` / `h1:b4X26A8pekNb1ACJ58wAXgNKeUCGEAQ9dmACut9Sm/4=` | https://github.com/yalue/onnxruntime_go | MIT | Runs the embedding model through the ONNX Runtime C API (built for ORT API 31, so ORT 1.31.1 below) |
+| `github.com/tree-sitter/go-tree-sitter` | v0.25.0 | `h1:sx6kcg8raRFCvc9BnXglke6axya12krCJF5xJ2sftRU=` / `h1:r77ig7BikoZhHrrsjAnv8RqGti5rtSyvDHPzgTPsUuU=` | https://github.com/tree-sitter/go-tree-sitter | MIT | Official tree-sitter runtime bindings (core 0.25.1, ABI 13–15) for Java and C# extraction |
+| `github.com/mattn/go-pointer` | v0.0.1 | `h1:n+XhsuGeVO6MEAp7xyEukFINEa+Quek5psIR/ylA6o0=` / `h1:2zXcozF6qYGgmsG+SeTZz3oAbFLdD3OWqnUbNvJZAlc=` | https://github.com/mattn/go-pointer | MIT | Transitive dependency of go-tree-sitter |
+| `github.com/tree-sitter/tree-sitter-java` | v0.23.5 | `h1:J9YeMGMwXYlKSP3K4Us8CitC6hjtMjqpeOf2GGo6tig=` / `h1:NRKlI8+EznxA7t1Yt3xtraPk1Wzqh3GAIC46wxvc320=` | https://github.com/tree-sitter/tree-sitter-java | MIT | Java grammar 0.23.5, the version the index was built with |
+| `github.com/tree-sitter/tree-sitter-c-sharp` | v0.24.0 | `h1:CEIvGTEIojr9yS6Hf7A0NSpMAKrD8DCs1L1O+Przjr8=` / `h1:H7/aFm5vR1A8Yn5VIOfLWPdlKuJsMgZ5eDmaJdv8bY0=` | https://github.com/tree-sitter/tree-sitter-c-sharp | MIT | C# grammar 0.24.0, the version the index was built with |
+| `golang.org/x/text` | v0.44.0 | `h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=` / `h1:S4FR1waQ9LbjQTls97SyRjDaUUVkaM+cXwwuG/G+MwY=` | https://pkg.go.dev/golang.org/x/text | BSD-3-Clause | NFD decomposition for the tokenizer (the standard library has none); 7-day minimum age applied; GO-2026-5970 and GO-2026-6629 fixed in earlier releases |
+
+### 5.2 Native libraries
+
+| File | Version | sha256 | Source | Licence | Why |
+|---|---|---|---|---|---|
+| `onnxruntime-linux-x64-1.31.1.tgz` | 1.31.1 | `c849e36a1ef3e22d4ff217b9d1ce4a3cf5b9467b975610913ae959ad5b16bdc9` | https://github.com/microsoft/onnxruntime/releases/tag/v1.31.1 | MIT | ONNX Runtime shared library for the binding above (exact API match); amd64 image |
+| `onnxruntime-linux-aarch64-1.31.1.tgz` | 1.31.1 | `5317505e2da99be65f8e2775ba3c2afd6d2961fd78aba1bd8f56159f48820c78` | same release | MIT | arm64 image |
+
+### 5.3 Images
+
+| Image | Pin | Source | Why |
+|---|---|---|---|
+| `gcr.io/distroless/cc-debian13:nonroot` | `sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd` (multi-arch index) | https://github.com/GoogleContainerTools/distroless | Runtime base with glibc, libstdc++ and libgcc_s for ONNX Runtime and the tree-sitter runtime; non-root uid 65532; verify with cosign (keyless, issuer `https://accounts.google.com`, identity `keyless@distroless.iam.gserviceaccount.com`) |
+
+Rejected: `github.com/shota3506/onnxruntime-purego` (unstable, older runtime). Not yet pinned: the
+`golang:1.27.4-trixie` build-stage digest (needed with the container recipe).
