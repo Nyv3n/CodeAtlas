@@ -1,14 +1,14 @@
 # Dependency manifest
 
 Every third-party artefact this project is built from: exact version, official source, why it is trusted, and how
-it is fetched. The image build fetches them itself, each pinned and checked against a recorded hash (decision D-041);
-the AI agent never downloads any of these (constitution, principle III).
+it is fetched. The image build fetches them itself, each pinned and checked against a recorded hash;
+the AI agent never downloads any of these.
 
 Vetting date for all rows: **2026-12-10**. Re-vet before changing any pin.
 
 ## 1. Python packages
 
-Exact pins: `requirements/runtime.lock` (36 packages) and `requirements/dev.lock` (4 more, tests only).
+Exact pins: `requirements/runtime.lock` (36 packages). Pins used only for development are kept privately.
 Source for all: the Python Package Index, https://pypi.org/project/<name>/<version>/.
 
 Each pin in the lock files carries the sha256 of every wheel PyPI published for it on 2026-12-10 that fits
@@ -55,4 +55,3 @@ The service verifies the model's sha256 before loading it and refuses to start o
 ## 4. Not part of the build
 
 - Google's OpenID Connect endpoints (runtime, outbound): https://accounts.google.com/.well-known/openid-configuration
-- Spec Kit `specify` CLI 1.2.3.dev0 (development workflow only), installed by the owner.

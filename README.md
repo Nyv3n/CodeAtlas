@@ -4,8 +4,7 @@ A hosted index of your libraries' source code that coding agents search before t
 before they finish, and that people browse in a web interface. It runs as one Docker container; members sign in
 with Google; every library and project is private until it is shared.
 
-This file explains how to set it up. Running it day to day (backup, upgrade, connecting agents) is in
-[docs/operations.md](docs/operations.md).
+This file explains how to set it up and run it day to day (connecting agents, backup, upgrade).
 
 ## What you need
 
@@ -121,6 +120,46 @@ docker compose -f docker/compose.yaml up -d
 
 None of these files is committed: `docker/.env`, `docker/secrets/` and `docker/.setup-state` are ignored by Git.
 
+## Running it
+
+### Connecting an agent
+
+Everything a member needs is on the project's "Connect an agent" tab, with the exact commands to copy:
+
+- **Browser sign-in (recommended)**: `claude mcp add --transport http codeatlas <address>/p/<project slug>/mcp`,
+  then authenticate when the client asks. No secret is stored in any file.
+- **Credential**: create a connection credential on that tab, keep it in `CODEATLAS_TOKEN` in your shell profile and
+  pass it as `--header "Authorization: Bearer ${CODEATLAS_TOKEN}"`. Never write the value into `.mcp.json`, a
+  repository or a chat.
+- **Editor hook (optional)**: re-indexes every source file the agent writes and reports calls that do not exist.
+  Download `codeatlas_hook.py` from the tab into the project's `.claude/` folder (read it first: standard library
+  only), set `CODEATLAS_TOKEN` and `CODEATLAS_HOOK_URL` (shown on the tab), and register it in
+  `.claude/settings.json`:
+
+  ```json
+  {"hooks": {"PostToolUse": [{"matcher": "Write|Edit|MultiEdit",
+    "hooks": [{"type": "command", "command": "python .claude/codeatlas_hook.py"}]}]}}
+  ```
+
+### Backup, restore, upgrade
+
+```bash
+docker compose -f docker/compose.yaml exec atlas python -m atlas backup /data/backup-2026-12-10.db
+```
+
+The backup is one file with the whole state, consistent while the service runs. Copy it off the volume; it contains
+every member's code, so protect it like the data volume. Keep a copy of `docker/secrets/secret_key` as well, stored
+separately: without it, stored Git tokens must be entered again and MCP clients must register again.
+
+Restore into an empty data volume, then start:
+
+```bash
+docker compose -f docker/compose.yaml run --rm atlas restore /data/backup-2026-12-10.db
+```
+
+Upgrade: take a backup, then run the setup script again (or build the new image and `up -d`). Schema migrations run
+at start inside a transaction; a failed migration leaves the database as it was and the service does not start.
+
 ## If something goes wrong
 
 | What you see | What to do |
@@ -133,10 +172,5 @@ None of these files is committed: `docker/.env`, `docker/secrets/` and `docker/.
 | Linux: "permission denied" talking to Docker | The script falls back to `sudo docker`. To avoid that, add your user to the `docker` group and log in again. |
 | The service does not become healthy | The script prints the last log lines. `docker compose -f docker/compose.yaml logs atlas` shows more. |
 
-## Working on CodeAtlas
-
-- Look at the web interface without Docker, Google or model files: `sh tools/dev.sh` (fake sign-in, demo data).
-- Tests: `sh tools/test.sh`.
-- Both use a Python interpreter that already holds the pinned packages; its path is set at the top of each script
-  (`ATLAS_PYTHON` overrides it for the tests).
-- Every third-party artefact with its pin and source: [requirements/MANIFEST.md](requirements/MANIFEST.md).
+Every third-party artefact with its pin and source: [requirements/MANIFEST.md](requirements/MANIFEST.md).
+Licence notices for material copied into this repository: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
