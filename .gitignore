@@ -8,3 +8,4 @@ __pycache__/
 *.pyc
 docker/secrets/
 docker/.setup-state
+.claude/launch.json
