@@ -125,7 +125,7 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	if err != nil {
 		return err
 	}
-	hooks := []allowlist.RevokeHook{sessions.RevokeHook()}
+	hooks := append([]allowlist.RevokeHook{sessions.RevokeHook()}, sqlite.NewStore(a.DB).RevokeHooks(o.Now)...)
 	a.Allow = allowlist.New(st.AllowList, allowlist.Options{AdminEmails: k.AdminEmails, Audit: a.Audit, Now: o.Now}, hooks...)
 	bg, err := breakglass.New(k.AdminToken, k.AdminTokenDisabled)
 	if err != nil {
