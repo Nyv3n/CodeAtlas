@@ -175,3 +175,70 @@ func (c *Credentials) Revoke(ctx context.Context, m domain.Member, id int64) err
 			Target: target(id), Detail: map[string]any{"kind": cr.Kind}})
 	})
 }
+
+// errBearer is the one answer for every refused app credential: malformed, unknown, revoked, expired, its person
+// gone, or used on another surface. It equals the kit's answer for a malformed credential.
+var errBearer = &httpx.Error{Code: "unauthorized", Rule: "token-format",
+	Detail: "The credential is malformed or of a kind this endpoint does not accept.", Suggestion: "send Authorization: Bearer <credential>"}
+
+// surfaces are the path prefixes each credential kind works on.
+var surfaces = map[token.Kind]string{KindIndexing: "/api/v1/index/", KindConnection: "/api/v1/hook/"}
+
+// Authenticate admits an app credential on its own surface (the kit's AppBearer). The principal acts for the person
+// who issued it; App holds the stored credential.
+func (c *Credentials) Authenticate(ctx context.Context, path string, kind token.Kind, hash [32]byte) (httpx.Principal, error) {
+	prefix, ok := surfaces[kind]
+	if !ok || !strings.HasPrefix(path, prefix) {
+		return nil, errBearer
+	}
+	cr, err := c.St.CredentialByHash(ctx, hash)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, errBearer
+	}
+	if err != nil {
+		return nil, err
+	}
+	now := c.Now().UnixMilli()
+	if string(kind) != cr.Kind || cr.RevokedAt != nil || cr.ExpiresAt <= now {
+		return nil, errBearer
+	}
+	m, err := c.St.Member(ctx, cr.AccountID)
+	if errors.Is(err, domain.ErrNotFound) || err == nil && !m.Active() {
+		return nil, errBearer
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := c.St.TouchCredential(ctx, cr.ID, now); err != nil {
+		return nil, err
+	}
+	return &httpx.Caller{Kind: httpx.KindApp, AccountID: m.ID, Email: m.Email, Name: m.Name, Admin: m.IsAdmin(), App: cr}, nil
+}
+
+// IndexableLibraries are the libraries an indexing token may index: its one library, or every library its person
+// maintains; rights are read at each call.
+func (c *Credentials) IndexableLibraries(ctx context.Context, m domain.Member, cr domain.Credential) ([]LibraryView, error) {
+	libs, err := c.St.ReadableLibraries(ctx, m.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LibraryView, 0, len(libs))
+	for _, li := range libs {
+		if cr.LibraryID != nil && *cr.LibraryID != li.ID {
+			continue
+		}
+		g, err := c.St.GrantOf(ctx, li.ID, m.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !domain.CanMaintain(m, li.Library, g) {
+			continue
+		}
+		v, err := c.Catalog.view(ctx, m, li, g)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}

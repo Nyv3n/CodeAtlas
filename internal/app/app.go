@@ -158,8 +158,9 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	httpx.Handle(mux, "GET /api/v1/audit", audit.Handler(a.Audit))
 	catalog := &service.Catalog{St: atlas, Audit: a.Audit, Now: o.Now}
 	rest.Libraries{C: catalog}.Register(mux)
-	rest.Projects{C: &service.Credentials{Projects: &service.Projects{Catalog: catalog, St: atlas}, Tokens: a.Tokens,
-		PublicURL: base}}.Register(mux)
+	creds := &service.Credentials{Projects: &service.Projects{Catalog: catalog, St: atlas}, Tokens: a.Tokens, PublicURL: base}
+	rest.Projects{C: creds}.Register(mux)
+	rest.Index{C: creds}.Register(mux)
 	shell := web.Handler(o.Web)
 	httpx.Handle(mux, "GET /{$}", shell)
 	httpx.Handle(mux, "GET /assets/", shell)
@@ -169,7 +170,9 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 		Log: a.Log, PublicURL: k.PublicURL, Hosted: k.Hosted, TrustedProxies: k.TrustedProxies,
 		Rate: httpx.RateOptions{PerSecond: k.RateLimit, Burst: k.RateBurst, StrictPerMinute: k.RateStrict},
 		Auth: handlers.NewAuthenticator(handlers.AuthOptions{Sessions: sessions, Allow: a.Allow, Tokens: a.Tokens,
-			BreakGlass: bg, Audit: a.Audit}),
+			BreakGlass: bg, Audit: a.Audit, AppBearer: func(r *http.Request, kind token.Kind, hash [32]byte) (httpx.Principal, error) {
+				return creds.Authenticate(r.Context(), r.URL.Path, kind, hash)
+			}}),
 		CSRF:        guard,
 		Audit:       a.Audit,
 		Public:      Public,

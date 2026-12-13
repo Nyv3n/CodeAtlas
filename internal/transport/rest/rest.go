@@ -24,7 +24,7 @@ var errPerson = &httpx.Error{Code: "forbidden", Rule: "person-required",
 // caller is the signed-in person behind the request as a member.
 func caller(ml MemberLoader, r *http.Request) (domain.Member, error) {
 	p, ok := httpx.PrincipalFrom(r.Context())
-	if !ok || p == nil || p.AccountID == 0 {
+	if !ok || p == nil || p.Kind != httpx.KindPerson {
 		return domain.Member{}, errPerson
 	}
 	m, err := ml.Member(r.Context(), p.AccountID)
