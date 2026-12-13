@@ -4,8 +4,7 @@ Every third-party artefact this project is built from: exact version, official s
 it is fetched. The image build fetches them itself, each pinned and checked against a recorded hash (decision D-041);
 the AI agent never downloads any of these (constitution, principle III).
 
-Vetting date for all rows: **2026-12-10**. Method, findings per package and watch items are in
-`specs/001-hosted-multiuser-atlas/research.md` (R12). Re-vet before changing any pin.
+Vetting date for all rows: **2026-12-10**. Re-vet before changing any pin.
 
 ## 1. Python packages
 

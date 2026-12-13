@@ -139,6 +139,4 @@ None of these files is committed: `docker/.env`, `docker/secrets/` and `docker/.
 - Tests: `sh tools/test.sh`.
 - Both use a Python interpreter that already holds the pinned packages; its path is set at the top of each script
   (`ATLAS_PYTHON` overrides it for the tests).
-- Project rules: [CLAUDE.md](CLAUDE.md). Interface behaviour: [docs/gui-spec.md](docs/gui-spec.md). Look and
-  colour: [docs/design-guide.md](docs/design-guide.md), [docs/shared-palette.md](docs/shared-palette.md).
 - Every third-party artefact with its pin and source: [requirements/MANIFEST.md](requirements/MANIFEST.md).
