@@ -14,7 +14,7 @@ import (
 )
 
 // ErrNotFound means the thing does not exist or is not the caller's to see (the two are indistinguishable).
-var ErrNotFound = errors.New("not found")
+var ErrNotFound = domain.ErrNotFound
 
 // ErrUnknownLibrary means a requested library is not in the caller's scope, whether it exists or not.
 var ErrUnknownLibrary = errors.New("unknown library")

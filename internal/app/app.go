@@ -28,8 +28,10 @@ import (
 	"github.com/Nyv3n/webmcp-kit/templates"
 	"github.com/Nyv3n/webmcp-kit/webassets"
 
+	"codeatlas/internal/service"
 	"codeatlas/internal/settings"
 	"codeatlas/internal/storage/sqlite"
+	"codeatlas/internal/transport/rest"
 	"codeatlas/internal/transport/web"
 )
 
@@ -125,7 +127,8 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	if err != nil {
 		return err
 	}
-	hooks := append([]allowlist.RevokeHook{sessions.RevokeHook()}, sqlite.NewStore(a.DB).RevokeHooks(o.Now)...)
+	atlas := sqlite.NewStore(a.DB)
+	hooks := append([]allowlist.RevokeHook{sessions.RevokeHook()}, atlas.RevokeHooks(o.Now)...)
 	a.Allow = allowlist.New(st.AllowList, allowlist.Options{AdminEmails: k.AdminEmails, Audit: a.Audit, Now: o.Now}, hooks...)
 	bg, err := breakglass.New(k.AdminToken, k.AdminTokenDisabled)
 	if err != nil {
@@ -153,6 +156,7 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	httpx.Handle(mux, "/api/v1/allowlist/", al)
 	httpx.Handle(mux, "/api/v1/accounts/", al)
 	httpx.Handle(mux, "GET /api/v1/audit", audit.Handler(a.Audit))
+	rest.Libraries{C: &service.Catalog{St: atlas, Audit: a.Audit, Now: o.Now}}.Register(mux)
 	shell := web.Handler(o.Web)
 	httpx.Handle(mux, "GET /{$}", shell)
 	httpx.Handle(mux, "GET /assets/", shell)

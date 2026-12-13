@@ -1,0 +1,50 @@
+package domain
+
+import "errors"
+
+// ErrNotFound means a thing does not exist or is not the caller's to see; the two are indistinguishable (FR-011).
+var ErrNotFound = errors.New("not found")
+
+// ErrConflict means a write collided with a uniqueness rule (a name already in use).
+var ErrConflict = errors.New("conflict")
+
+// Person is how a member appears to others.
+type Person struct {
+	ID    int64  `json:"id"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+}
+
+// LibraryInfo is a library with its owner and creation time.
+type LibraryInfo struct {
+	Library
+	Owner     Person
+	CreatedAt int64
+}
+
+// Release is one indexed version of a library.
+type Release struct {
+	Version               string  `json:"version"`
+	Status                string  `json:"status"`
+	Entries               int     `json:"entries"`
+	LanguageVersion       *string `json:"language_version"`
+	LanguageVersionSource *string `json:"language_version_source"`
+	Channel               string  `json:"channel"`
+	SourceRef             *string `json:"source_ref"`
+	IndexedAt             *int64  `json:"indexed_at"`
+}
+
+// Grant is a member's grant on a library.
+type Grant struct {
+	Person
+	Level     GrantLevel `json:"level"`
+	GrantedAt int64      `json:"granted_at"`
+}
+
+// SourceLinkInfo is what a maintainer sees of a library's Git source link (never the token).
+type SourceLinkInfo struct {
+	URL             string  `json:"url"`
+	State           string  `json:"state"`
+	LastFetchAt     *int64  `json:"last_fetch_at"`
+	LastFetchStatus *string `json:"last_fetch_status"`
+}
