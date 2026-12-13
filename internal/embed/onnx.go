@@ -17,6 +17,13 @@ import (
 	ort "github.com/yalue/onnxruntime_go"
 )
 
+// Pinned hashes (requirements/MANIFEST.md): the bge-small-en-v1.5 model and the ONNX Runtime 1.31.1 library of the
+// amd64 image. Other architectures have no pinned library yet.
+const (
+	ModelSHA256        = "51f1bd0addd6e859e42c2c8021a5e5461385bb676a649f4b269aa445449f2431"
+	LibrarySHA256AMD64 = "a96f132e5eb5ca04e23a7d2fc1078fb95aa591e8d71d0f237702ece3a1e0f4ea"
+)
+
 // Files of the model directory.
 const (
 	ModelFile     = "model_optimized.onnx"
