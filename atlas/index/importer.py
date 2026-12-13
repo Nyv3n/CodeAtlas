@@ -1,4 +1,4 @@
-"""One-time import of a proof-of-concept index (FR-047): libraries, releases with their source files, descriptions
+"""One-time import of a proof-of-concept index: libraries, releases with their source files, descriptions
 and notes. Sources are re-extracted and re-embedded by this service; nothing is taken over that could not be
 rebuilt from them, except the hints.
 

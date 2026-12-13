@@ -1,4 +1,4 @@
-/* Shared components (docs/design-guide.md section 8). Every screen builds from these; none defines its own
+/* Shared components. Every screen builds from these; none defines its own
    buttons, tables, forms or colours. Plain DOM: every value from the server is set as text, never as HTML. */
 import { ICONS } from "./icons.js";
 

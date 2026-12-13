@@ -1,4 +1,4 @@
-"""The only way out (constitution III, FR-043): every outbound HTTP request of the service goes through `Egress`,
+"""The only way out: every outbound HTTP request of the service goes through `Egress`,
 which refuses any host that is not Google's OpenID endpoints or a source host an administrator permitted.
 
 Redirects are never followed automatically: a caller that wants to follow one calls again, so every hop is checked.

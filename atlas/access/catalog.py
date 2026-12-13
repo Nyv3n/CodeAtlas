@@ -1,7 +1,7 @@
-"""Libraries and projects as members manage them (US3, US4): creation, naming rules, grants, project contents.
+"""Libraries and projects as members manage them: creation, naming rules, grants, project contents.
 
 Every function takes the acting member and checks the right itself (access/policy.py); callers get `LookupError`
-for anything the member may not see (answered as "not found", FR-011) and `PermissionError` for something they can
+for anything the member may not see (answered as "not found") and `PermissionError` for something they can
 see but not change.
 """
 from __future__ import annotations
@@ -188,7 +188,7 @@ def remove_grant(db, member: Member, library_id: int, grantee_id: int, addr: str
 
 
 def set_visibility(db, admin: Member, library_id: int, visibility, addr: str = "") -> None:
-    """Administrators only (FR-010)."""
+    """Administrators only."""
     if not admin.is_admin:
         raise PermissionError("administrators only")
     if visibility not in ("private", "global"):
@@ -325,7 +325,7 @@ def delete_project(db, store, member: Member, project_id: int, addr: str = "") -
 
 def put_project_library(db, store, member: Member, project_id: int, library_id: int, alias=None, pinned_version=None,
                         addr: str = "") -> None:
-    """Add a library to a project or change its alias and pin. Only libraries the owner can read (FR-013)."""
+    """Add a library to a project or change its alias and pin. Only libraries the owner can read."""
     project_row(db, member, project_id, owner_only=True)
     lib = readable_library(db, member, library_id)
     existing = db.one("SELECT alias FROM project_libraries WHERE project_id=? AND library_id=?", (project_id, library_id))
@@ -353,7 +353,7 @@ def remove_project_library(db, member: Member, project_id: int, library_id: int,
 
 
 def share_project(db, member: Member, project_id: int, other_id: int, addr: str = "") -> None:
-    """Let another member use the project's definition. Grants no library access (FR-018)."""
+    """Let another member use the project's definition. Grants no library access."""
     p = project_row(db, member, project_id, owner_only=True)
     o = policy.load_member(db, other_id)
     if o is None or not o.active:

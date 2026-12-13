@@ -2,7 +2,7 @@
 
 Carried over from the proof of concept. What changed for the hosted service: a search runs inside a resolved scope
 (release ids plus the alias each library has in the caller's project); keyword and vector search read only the
-in-scope libraries' own tables, so out-of-scope data influences neither order nor verdicts (FR-033); the opt-in
+in-scope libraries' own tables, so out-of-scope data influences neither order nor verdicts; the opt-in
 reranker is gone.
 """
 from __future__ import annotations

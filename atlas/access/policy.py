@@ -1,10 +1,10 @@
-"""Who may do what with a library (data-model.md, "Libraries and access").
+"""Who may do what with a library.
 
 read      own it, or it is global, or a grant exists (level read or maintain); a working copy only by its owner
 maintain  own it, or a grant with level maintain            (index, re-index, delete releases, descriptions)
 manage    own it, or be an administrator                    (grants, deletion, source link)
 
-Administrators get no implicit read access to private content (decision D-021). A removed member may do nothing.
+Administrators get no implicit read access to private content. A removed member may do nothing.
 Every function reads current state, so a change takes effect on the next call.
 """
 from __future__ import annotations

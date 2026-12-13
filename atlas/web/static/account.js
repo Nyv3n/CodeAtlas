@@ -1,4 +1,4 @@
-/* Indexing tokens, the two approval screens, My requests (docs/gui-spec.md). */
+/* Indexing tokens, the two approval screens, My requests. */
 import { el, fill, icon, button, linkButton, form, formDialog, table, emptyState, badge, strong, mono, muted, p, help,
   consequence, sure, act, toast, when, status, secretBox, field } from "./ui.js";
 import { state, api, page, enc, underHead } from "./core.js";

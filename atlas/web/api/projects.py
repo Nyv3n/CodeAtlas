@@ -1,4 +1,4 @@
-"""Projects: named sub-sets of libraries an agent connection is bound to (US4)."""
+"""Projects: named sub-sets of libraries an agent connection is bound to."""
 from __future__ import annotations
 
 from starlette.routing import Route

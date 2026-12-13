@@ -1,4 +1,4 @@
-/* Browse, Entry, Search, Check code, Versions (docs/gui-spec.md). All of them look at the selected view (FR-038). */
+/* Browse, Entry, Search, Check code, Versions. All of them look at the selected view. */
 import { el, fill, icon, button, linkButton, link, form, table, tabs, emptyState, tag, badge, strong, accent, mono, muted, p, help,
   consequence, sure, act, toast, panel, when, status, highlight, field, copyBlock } from "./ui.js";
 import { state, api, page, enc, hrefWith, withProject, scopeChip } from "./core.js";

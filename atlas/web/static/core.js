@@ -22,7 +22,7 @@ export const withProject = (path) => (state.project ? path + (path.includes("?")
 export async function loadProjects() { state.projects = (await api("GET", "/api/projects")).projects; hooks.projectsChanged(); }
 export const activeProject = () => state.projects.find((x) => String(x.id) === state.project) || null;
 
-/** The view the explore screens look at, shown on each of them (FR-038). */
+/** The view the explore screens look at, shown on each of them. */
 export function scopeChip() {
   const pr = activeProject();
   return chip("list-filter", "View: ", el("strong", {}, pr ? "Project " + pr.name : "Everything I can read"));

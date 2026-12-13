@@ -1,4 +1,4 @@
-"""What the server tells an agent about how to work with it (FR-055, FR-056).
+"""What the server tells an agent about how to work with it.
 
 `connection_text` is sent when a client connects: the workflow, then a block about this project. Clients cut long
 instructions (Claude Code at 4,096 characters, some earlier), so it stays under 2,000; details live in the tool

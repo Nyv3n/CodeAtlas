@@ -1,4 +1,4 @@
-"""Request history and the feedback loop from it (FR-041, US8), carried over from the proof of concept.
+"""Request history and the feedback loop from it, carried over from the proof of concept.
 
 Every lookup is logged for the member who made it. After a member indexes code they wrote, their own recent
 searches in the same project are linked to what came of them: an entry the edit added that answers the search

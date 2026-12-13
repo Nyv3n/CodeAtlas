@@ -1,4 +1,4 @@
-"""Safe reading of source archives (FR-049): zip and tar.gz, from an upload, a script or a Git host.
+"""Safe reading of source archives: zip and tar.gz, from an upload, a script or a Git host.
 
 Nothing is ever written to disk from an archive: entries are read into memory as text, within limits. An archive
 with an entry that tries to leave the tree (absolute path, `..`), or that is a link or a device, is rejected as a

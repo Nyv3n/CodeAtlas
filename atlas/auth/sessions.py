@@ -1,4 +1,4 @@
-"""Web sessions (FR-006): an opaque cookie value whose hash is stored; 8 hours idle, 7 days at most."""
+"""Web sessions: an opaque cookie value whose hash is stored; 8 hours idle, 7 days at most."""
 from __future__ import annotations
 
 import time

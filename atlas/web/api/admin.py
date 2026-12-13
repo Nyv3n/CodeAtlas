@@ -1,4 +1,4 @@
-"""Administration (US6): allow-list, members, library visibility and ownership, source hosts, audit log."""
+"""Administration: allow-list, members, library visibility and ownership, source hosts, audit log."""
 from __future__ import annotations
 
 import json

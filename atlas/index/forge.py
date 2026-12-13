@@ -1,4 +1,4 @@
-"""Fetching a repository from a Git host through its archive interface (research R7, FR-048, decision D-011).
+"""Fetching a repository from a Git host through its archive interface.
 
 The service contains no Git implementation. A linked repository is downloaded as an archive over HTTPS from GitHub,
 GitLab or Gitea/Forgejo (cloud or self-hosted) with the access token the library's manager entered, and then read

@@ -2,7 +2,7 @@
 
 Suites are JSON files in atlas/retrieval/eval_suites/ (add one to add a test). A suite names the libraries it was
 written for; it runs inside the scope of whoever runs it, where those names must be aliases (carried over from the
-proof of concept, SC-007). Two suite types:
+proof of concept). Two suite types:
 
 retrieval   Does the answer rank high? Each case: query, target, optional sketch / signature / kind. Every case runs
             in each of the suite's modes:

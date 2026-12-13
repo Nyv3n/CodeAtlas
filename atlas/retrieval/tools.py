@@ -1,5 +1,5 @@
 """The tool layer: what an agent (MCP), the web interface and the editor hook can ask for, for one member working
-in one project. Every call resolves the effective scope afresh (FR-016), runs inside it, is logged to the member's
+in one project. Every call resolves the effective scope afresh, runs inside it, is logged to the member's
 history and answers input errors as `{"error": ...}`.
 """
 from __future__ import annotations

@@ -1,4 +1,4 @@
-/* Administration screens (docs/gui-spec.md). Administrators only; the API refuses everyone else. */
+/* Administration screens. Administrators only; the API refuses everyone else. */
 import { el, fill, icon, button, form, formDialog, table, tabs, emptyState, tag, badge, strong, mono, muted, p, help,
   consequence, sure, act, toast, panel, when, status, chip, link } from "./ui.js";
 import { state, api, page, enc, hrefWith, pollJob } from "./core.js";

@@ -1,4 +1,4 @@
--- Initial schema. Conceptual model: specs/001-hosted-multiuser-atlas/data-model.md.
+-- Initial schema.
 -- Index tables keep the proof of concept's names (libraries, versions, symbols, ...): a "release" is a row of versions.
 
 -- ------------------------------------------------------------------ identity and admission

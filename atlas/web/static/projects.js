@@ -1,4 +1,4 @@
-/* Projects and Project detail (docs/gui-spec.md). */
+/* Projects and Project detail. */
 import { el, fill, button, linkButton, link, form, formDialog, table, tabs, emptyState, tag, badge, strong, accent, mono, muted, p, help,
   consequence, sure, act, toast, panel, when, status, copyBlock, secretBox, field } from "./ui.js";
 import { state, api, page, enc, hrefWith, loadProjects, underHead } from "./core.js";

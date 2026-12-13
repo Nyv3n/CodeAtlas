@@ -1,4 +1,4 @@
-"""The web interface's view of the index (US7): browse, search with explanation, check code, compare versions,
+"""The web interface's view of the index: browse, search with explanation, check code, compare versions,
 notes, own request history. Also the administrator's usage figures and eval runs.
 
 Every call goes through the same tool layer and scope resolution as an agent's. With `project` the scope is exactly

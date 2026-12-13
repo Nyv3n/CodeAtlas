@@ -1,4 +1,4 @@
-"""In-memory token buckets (FR-030): per credential for requests, per remote address for sign-in and failed auth."""
+"""In-memory token buckets: per credential for requests, per remote address for sign-in and failed auth."""
 from __future__ import annotations
 
 import threading

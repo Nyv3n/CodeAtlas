@@ -1,4 +1,4 @@
-/* CodeAtlas web interface: shell, navigation and router. Behaviour: docs/gui-spec.md. Look: docs/design-guide.md.
+/* CodeAtlas web interface: shell, navigation and router.
    Plain DOM modules, no framework, no build step; every value from the server is set as text. */
 import { el, fill, icon, button, act, menuButton, skeleton, emptyState, linkButton, initials, tabs } from "./ui.js";
 import { state, hooks, api, main, enc, page, loadProjects, notAvailable } from "./core.js";

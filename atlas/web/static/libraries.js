@@ -1,4 +1,4 @@
-/* Libraries and Library detail (docs/gui-spec.md). */
+/* Libraries and Library detail. */
 import { el, fill, icon, button, linkButton, form, formDialog, table, tabs, card, cardGrid, emptyState, tag, badge, strong, accent, mono, muted, p, help,
   consequence, sure, act, toast, panel, when, field, status } from "./ui.js";
 import { api, page, enc, pollJob, hrefWith, hooks } from "./core.js";

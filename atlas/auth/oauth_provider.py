@@ -1,4 +1,4 @@
-"""The service as OAuth authorization server for MCP clients (research R4, R5).
+"""The service as OAuth authorization server for MCP clients.
 
 The MCP SDK's handlers do the protocol work (PKCE verification, exact redirect matching, client authentication); this
 provider stores what they need and decides who gets a token. Logging in is delegated to Google, but the service

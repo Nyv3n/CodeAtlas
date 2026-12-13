@@ -30,7 +30,7 @@ class ApiError(Exception):
 
 
 def not_found() -> ApiError:
-    """One answer for "does not exist" and "not yours to see" (FR-011)."""
+    """One answer for "does not exist" and "not yours to see"."""
     return ApiError(404, "not_found", "not found")
 
 

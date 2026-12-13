@@ -1,4 +1,4 @@
-"""Libraries, grants and releases (US3)."""
+"""Libraries, grants and releases."""
 from __future__ import annotations
 
 from starlette.routing import Route

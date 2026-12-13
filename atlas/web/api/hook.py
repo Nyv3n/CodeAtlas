@@ -1,4 +1,4 @@
-"""Editor hook endpoint (FR-057, decision D-016): a client-side hook posts a file the agent just wrote; the file is
+"""Editor hook endpoint: a client-side hook posts a file the agent just wrote; the file is
 indexed into the member's working copy and checked, and the answer is in Claude Code's hook output format."""
 from __future__ import annotations
 

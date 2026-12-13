@@ -53,7 +53,7 @@ class Ctx:
 
 
 def cleanup(ctx: Ctx) -> dict:
-    """Retention (FR-041): old request history and audit entries, dead credentials, sessions and flow records."""
+    """Retention: old request history and audit entries, dead credentials, sessions and flow records."""
     import time
 
     from .retrieval import hints

@@ -1,4 +1,4 @@
-"""Members and admission (FR-001..FR-005, FR-059, decision D-012).
+"""Members and admission.
 
 A person gets in when Google says their email is verified and that email is on the allow-list (or named as an
 administrator in the configuration). From the first sign-in on, the member is bound to Google's `sub`.
@@ -110,7 +110,7 @@ def allow(db, actor: Actor, email: str, note: str = "") -> str:
 
 
 def disallow(db, settings, actor: Actor, email: str) -> bool:
-    """Take an email off the allow-list. A member with that email is removed at once (FR-005)."""
+    """Take an email off the allow-list. A member with that email is removed at once."""
     e = norm_email(email)
     if e in settings.admin_emails:
         raise ValueError("this administrator is set in the configuration and can only be removed there")
@@ -148,7 +148,7 @@ def set_role(db, settings, actor: Actor, member_id: int, role: str) -> None:
 
 
 def _remove(db, w, member_id: int) -> None:
-    """FR-059: sessions, credentials and working copies go; libraries, projects and hints stay for an administrator
+    """Removing a member: sessions, credentials and working copies go; libraries, projects and hints stay for an administrator
     to reassign or delete."""
     w.execute("UPDATE members SET status='removed', role='member' WHERE id=?", (member_id,))
     w.execute("DELETE FROM web_sessions WHERE member_id=?", (member_id,))

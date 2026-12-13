@@ -1,4 +1,4 @@
-"""OAuth endpoints for MCP clients, the consent API and the MCP endpoint itself (US2)."""
+"""OAuth endpoints for MCP clients, the consent API and the MCP endpoint itself."""
 from __future__ import annotations
 
 import contextlib

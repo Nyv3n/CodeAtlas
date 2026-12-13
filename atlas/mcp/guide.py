@@ -1,4 +1,4 @@
-"""The text an agent gets when asked to index code from the member's machine (FR-052): how to write a small local
+"""The text an agent gets when asked to index code from the member's machine: how to write a small local
 script that talks to the indexing interface. It contains no secret and tells the agent never to handle one."""
 from __future__ import annotations
 

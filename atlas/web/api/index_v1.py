@@ -1,4 +1,4 @@
-"""The indexing interface for scripts (`/index/v1/*`, FR-051): everything a local script needs to get a library in,
+"""The indexing interface for scripts (`/index/v1/*`): everything a local script needs to get a library in,
 authenticated by an indexing token and by nothing else."""
 from __future__ import annotations
 

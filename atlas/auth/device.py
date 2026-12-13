@@ -1,4 +1,4 @@
-"""Sign-in link for scripts (RFC 8628 device authorization, FR-054): a script without a browser asks for a code,
+"""Sign-in link for scripts (RFC 8628 device authorization): a script without a browser asks for a code,
 the member opens the link, signs in and approves, and the script receives an indexing token."""
 from __future__ import annotations
 

@@ -1,10 +1,10 @@
-"""The effective scope of a request (FR-015): the one place that decides which libraries a caller's lookup may touch.
+"""The effective scope of a request: the one place that decides which libraries a caller's lookup may touch.
 
     project's libraries  ∩  libraries the member may read  (+ the member's own working copy of that project)
 
-A `Scope` is resolved on every request (FR-016) and handed to retrieval, which accepts nothing else. A request's own
+A `Scope` is resolved on every request and handed to retrieval, which accepts nothing else. A request's own
 `libraries` argument can only pick from it: a name outside the scope gets the same answer as a name that exists
-nowhere (FR-011).
+nowhere.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ class Scope:
     member_id: int
     project_id: int | None
     entries: tuple[Entry, ...]
-    language: str | None = None             # defaults for requests that leave them out (FR-017)
+    language: str | None = None             # defaults for requests that leave them out
     language_version: str | None = None
 
     @property

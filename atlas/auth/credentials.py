@@ -1,9 +1,9 @@
-"""Credentials the service issues (data-model.md): `access` and `refresh` from interactive agent sign-in,
+"""Credentials the service issues: `access` and `refresh` from interactive agent sign-in,
 `connection` for clients without a browser, `indexing` for scripts. Only hashes are stored; a secret is shown once.
 
-Every credential belongs to one member; access, refresh and connection credentials also to exactly one project
-(FR-014). Verification reads current state (with a cache of a few seconds), so revocation, expiry and member removal
-take effect at once.
+Every credential belongs to one member; access, refresh and connection credentials also to exactly one project.
+Verification reads current state (with a cache of a few seconds), so revocation, expiry and member removal take
+effect at once.
 """
 from __future__ import annotations
 

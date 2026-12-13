@@ -1,5 +1,5 @@
 """Getting code in through the website: archive upload, linked Git repository, job status, script sign-in approval,
-proof-of-concept import (US5)."""
+proof-of-concept import."""
 from __future__ import annotations
 
 import time

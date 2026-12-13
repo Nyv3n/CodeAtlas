@@ -1,4 +1,4 @@
-"""Sign-in, sign-out and the current member (US1)."""
+"""Sign-in, sign-out and the current member."""
 from __future__ import annotations
 
 import html
@@ -28,7 +28,7 @@ def safe_next(value: str | None) -> str:
 
 
 def _page(text: str, status: int) -> HTMLResponse:
-    """A sign-in result page in the look of the sign-in screen (docs/gui-spec.md, Sign-in). `text` is fixed HTML."""
+    """A sign-in result page in the look of the sign-in screen. `text` is fixed HTML."""
     return HTMLResponse(
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · CodeAtlas</title>'

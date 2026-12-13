@@ -1,10 +1,9 @@
-/* Icon drawing data (docs/design-guide.md section 9).
+/* Icon drawing data.
 
    Source: Lucide, https://github.com/lucide-icons/lucide, release 1.89.0, files icons/<name>.svg, fetched 2026-12-10.
    Only the child shape elements and their geometry attributes were kept; the icon() function in ui.js supplies
    viewBox, stroke and size. Where the release names the file differently from the icon name used here, the file is
-   listed in THIRD_PARTY_NOTICES.md together with every file's SHA-256.
-   tests/unit/test_icons.py checks that this file contains no other element or attribute.
+   listed in THIRD_PARTY_NOTICES.md together with every file's SHA-256. The file holds no other element or attribute.
 
    Lucide licence notice (ISC):
    Copyright (c) 2026 Lucide Icons and Contributors

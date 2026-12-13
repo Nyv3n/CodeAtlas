@@ -1,4 +1,4 @@
-"""Audit log (FR-040): security-relevant events, append-only from the application's point of view."""
+"""Audit log: security-relevant events, append-only from the application's point of view."""
 from __future__ import annotations
 
 import json

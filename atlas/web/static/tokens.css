@@ -1,5 +1,6 @@
 /* Design tokens: the only place colour, size, shadow and motion values are defined.
-   Colours: docs/shared-palette.md section 6, copied unchanged. The rest: docs/design-guide.md section 12. */
+   Colours: the shared palette (neutrals, status colours and the site accents, light and dark). The rest: type,
+   space, shape, depth and motion. */
 :root, :root[data-theme="light"] {
   color-scheme: light;
   --bg: oklch(0.984 0.006 217.0);
@@ -170,7 +171,7 @@
   --atlas-on-solid: oklch(0.175 0.026 217.0);
 }
 
-/* Atlas accent (shared-palette.md section 4): components use only --accent-* */
+/* Atlas accent: components use only --accent-* */
 :root {
   --accent-subtle: var(--atlas-subtle);
   --accent-border: var(--atlas-border);
@@ -180,7 +181,7 @@
   --focus: var(--atlas-text);
 }
 
-/* Type, space, shape, depth, motion (design-guide.md section 12) */
+/* Type, space, shape, depth, motion */
 :root {
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
@@ -206,7 +207,7 @@
   :root { --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; }
 }
 
-/* Brand gradient, Atlas (design-guide.md section 3.1): fixed decorative stops, the one permitted colour literal */
+/* Brand gradient, Atlas: fixed decorative stops, the one permitted colour literal */
 :root { --gradient-stops: #063944, #146ea0, #8ccefd; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) { --gradient-stops: #146ea0, #8ccefd, #c6e7fe; }
