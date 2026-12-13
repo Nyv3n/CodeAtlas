@@ -2,15 +2,15 @@
 
    Source: Lucide, https://github.com/lucide-icons/lucide, release 1.89.0, files icons/<name>.svg, fetched 2026-12-10.
    Only the child shape elements and their geometry attributes were kept; the icon() function in ui.js supplies
-   viewBox, stroke and size. Names follow the design guide's icon map; where the release names the file differently
-   the file is listed in docs/third-party-notices.md together with every file's SHA-256.
+   viewBox, stroke and size. Where the release names the file differently from the icon name used here, the file is
+   listed in THIRD_PARTY_NOTICES.md together with every file's SHA-256.
    tests/unit/test_icons.py checks that this file contains no other element or attribute.
 
    Lucide licence notice (ISC):
    Copyright (c) 2026 Lucide Icons and Contributors
    Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby
    granted, provided that the above copyright notice and this permission notice appear in all copies.
-   Some icons derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis). Full texts: docs/third-party-notices.md.
+   Some icons derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis). Full texts: THIRD_PARTY_NOTICES.md.
 
    Custom (not from Lucide, drawn in the same style): menu, logo. */
 
