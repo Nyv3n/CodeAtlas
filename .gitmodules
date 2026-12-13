@@ -1,0 +1,3 @@
+[submodule "webmcp-kit"]
+	path = webmcp-kit
+	url = https://github.com/Nyv3n/webmcp-kit.git
