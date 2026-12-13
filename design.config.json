@@ -1,0 +1,7 @@
+{
+  "tokenFile": "webmcp-kit/web/styles/tokens.css",
+  "colourFiles": [],
+  "exceptions": "design-exceptions.txt",
+  "sources": ["web/src/**/*.{svelte,css,ts}", "web/index.html", "internal/**/*.{go,html}"],
+  "icons": "webmcp-kit/web/icons/icons.json"
+}
