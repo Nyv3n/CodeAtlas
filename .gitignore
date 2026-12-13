@@ -1,4 +1,3 @@
-.claude/settings.local.json
 .env
 .env.*
 !.env.example
@@ -8,4 +7,3 @@ __pycache__/
 *.pyc
 docker/secrets/
 docker/.setup-state
-.claude/launch.json
