@@ -92,7 +92,7 @@ export async function project(id, q) {
       panel("2. With a credential from an environment variable", help("For clients without a browser: create a connection credential below, keep it in ", mono("CODEATLAS_TOKEN"), " and send it as a header."),
         copyBlock(`claude mcp add --transport http codeatlas ${url} --header "Authorization: Bearer \${CODEATLAS_TOKEN}"`)),
       panel("3. Optional editor hook", help("Re-indexes and checks every source file the agent writes. Put the script into the project's ", mono(".claude"), " folder, set ", mono("CODEATLAS_TOKEN"), " and ", mono("CODEATLAS_HOOK_URL"),
-        ", and register it as a PostToolUse command hook (see docs/operations.md)."),
+        ", and register it in ", mono(".claude/settings.json"), " as a PostToolUse command hook for Write, Edit and MultiEdit that runs ", mono("python .claude/codeatlas_hook.py"), "."),
       copyBlock(`CODEATLAS_HOOK_URL=${state.me.public_url}/hook/v1/p/${x.slug}/file`),
       linkButton("download", "Download codeatlas_hook.py", "/static/codeatlas_hook.py", { attrs: { download: "codeatlas_hook.py" } })),
       panel("Your connection credentials",

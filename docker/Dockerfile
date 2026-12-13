@@ -1,5 +1,5 @@
 # CodeAtlas service image. The build fetches three kinds of artefact, each pinned and verified, and nothing else
-# (requirements/MANIFEST.md, decision D-041):
+# (requirements/MANIFEST.md):
 #   1. the base image, by digest
 #   2. the wheels of requirements/runtime.lock from PyPI, each checked against the sha256 in the lock file
 #   3. the embedding model and tokenizer from one Hugging Face revision, each checked against its sha256
