@@ -37,8 +37,8 @@ import (
 
 // CodeAtlas's credential kinds beyond the kit's.
 const (
-	KindConnection token.Kind = "connection" // cac_: an agent or editor hook connected to one project
-	KindIndexing   token.Kind = "indexing"   // cai_: a script that indexes libraries
+	KindConnection = service.KindConnection
+	KindIndexing   = service.KindIndexing
 )
 
 // Prefixes are the credential prefixes of every kind (shown once, stored as hashes, redacted in logs).
@@ -156,7 +156,10 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	httpx.Handle(mux, "/api/v1/allowlist/", al)
 	httpx.Handle(mux, "/api/v1/accounts/", al)
 	httpx.Handle(mux, "GET /api/v1/audit", audit.Handler(a.Audit))
-	rest.Libraries{C: &service.Catalog{St: atlas, Audit: a.Audit, Now: o.Now}}.Register(mux)
+	catalog := &service.Catalog{St: atlas, Audit: a.Audit, Now: o.Now}
+	rest.Libraries{C: catalog}.Register(mux)
+	rest.Projects{C: &service.Credentials{Projects: &service.Projects{Catalog: catalog, St: atlas}, Tokens: a.Tokens,
+		PublicURL: base}}.Register(mux)
 	shell := web.Handler(o.Web)
 	httpx.Handle(mux, "GET /{$}", shell)
 	httpx.Handle(mux, "GET /assets/", shell)

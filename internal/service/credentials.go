@@ -1,0 +1,177 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Nyv3n/webmcp-kit/audit"
+	"github.com/Nyv3n/webmcp-kit/auth/token"
+	"github.com/Nyv3n/webmcp-kit/httpx"
+
+	"codeatlas/internal/domain"
+)
+
+// CodeAtlas's credential kinds beyond the kit's (prefixes in internal/app).
+const (
+	KindConnection token.Kind = "connection" // cac_: an agent or editor hook connected to one project
+	KindIndexing   token.Kind = "indexing"   // cai_: a script that indexes libraries
+)
+
+// Lifetimes in days: default and maximum per kind.
+var lifetimes = map[string][2]int{domain.CredentialConnection: {90, 365}, domain.CredentialIndexing: {30, 90}}
+
+// Issuer mints credentials (the kit's token registry).
+type Issuer interface {
+	New(k token.Kind) (plain string, hash [32]byte, err error)
+}
+
+// Credentials issues, lists and revokes connection credentials and indexing tokens. The secret is shown once, in the
+// issue answer; only its hash is stored.
+type Credentials struct {
+	*Projects
+	Tokens    Issuer
+	PublicURL string
+}
+
+var errNoCredential = &httpx.Error{Code: "not-found", Detail: "You have no credential with this id.",
+	Suggestion: "list yours with GET /api/v1/projects/{id}/credentials or GET /api/v1/indexing-tokens"}
+
+// Issued is a new credential with its secret (shown once).
+type Issued struct {
+	domain.Credential
+	Secret string `json:"secret"`
+	MCPURL string `json:"mcp_url,omitempty"`
+}
+
+// CredentialView is a stored credential with whether it still works.
+type CredentialView struct {
+	domain.Credential
+	Active bool `json:"active"`
+}
+
+func days(kind string, d *int) (int, error) {
+	lim := lifetimes[kind]
+	if d == nil {
+		return lim[0], nil
+	}
+	if *d < 1 || *d > lim[1] {
+		return 0, invalid("days", "credential-days", strconv.Itoa(*d),
+			"A "+strings.ReplaceAll(kind, "_", " ")+" credential lives 1 to "+strconv.Itoa(lim[1])+" days.",
+			"leave days out for "+strconv.Itoa(lim[0])+" days")
+	}
+	return *d, nil
+}
+
+func label(l string) (string, error) {
+	l = strings.TrimSpace(l)
+	if len([]rune(l)) > 100 {
+		return "", invalid("label", "label-length", "", "A label has at most 100 characters.", "shorten the label")
+	}
+	return l, nil
+}
+
+func (c *Credentials) issue(ctx context.Context, m domain.Member, cr domain.Credential, kind token.Kind, d int) (Issued, error) {
+	plain, hash, err := c.Tokens.New(kind)
+	if err != nil {
+		return Issued{}, err
+	}
+	now := c.Now()
+	cr.AccountID, cr.Hint, cr.CreatedAt = m.ID, token.Hint(plain), now.UnixMilli()
+	cr.ExpiresAt = now.Add(time.Duration(d) * 24 * time.Hour).UnixMilli()
+	if cr.Via == "" {
+		cr.Via = "web"
+	}
+	err = c.St.InTx(ctx, func(tx *sql.Tx) error {
+		if cr.ID, err = c.St.CreateCredential(ctx, tx, cr, hash); err != nil {
+			return err
+		}
+		return c.Audit.Record(ctx, tx, audit.Entry{Action: audit.CredentialIssue, Outcome: audit.OK, TargetType: "credential",
+			Target: target(cr.ID), Detail: map[string]any{"kind": cr.Kind, "label": cr.Label, "hint": cr.Hint}})
+	})
+	return Issued{Credential: cr, Secret: plain}, err
+}
+
+// IssueConnection gives m a connection credential for a project m may see.
+func (c *Credentials) IssueConnection(ctx context.Context, m domain.Member, project int64, lbl string, d *int) (Issued, error) {
+	pr, err := c.visibleProject(ctx, m, project)
+	if err != nil {
+		return Issued{}, err
+	}
+	n, err := days(domain.CredentialConnection, d)
+	if err != nil {
+		return Issued{}, err
+	}
+	if lbl, err = label(lbl); err != nil {
+		return Issued{}, err
+	}
+	is, err := c.issue(ctx, m, domain.Credential{Kind: domain.CredentialConnection, ProjectID: &pr.ID, Label: lbl}, KindConnection, n)
+	is.MCPURL = c.PublicURL + "/p/" + pr.Slug + "/mcp"
+	return is, err
+}
+
+// IssueIndexing gives m an indexing token, optionally limited to one library m maintains.
+func (c *Credentials) IssueIndexing(ctx context.Context, m domain.Member, library *int64, lbl string, d *int) (Issued, error) {
+	cr := domain.Credential{Kind: domain.CredentialIndexing}
+	if library != nil {
+		li, err := c.needMaintain(ctx, m, *library)
+		if err != nil {
+			return Issued{}, err
+		}
+		cr.LibraryID, cr.Library = &li.ID, &li.Name
+	}
+	n, err := days(domain.CredentialIndexing, d)
+	if err != nil {
+		return Issued{}, err
+	}
+	if cr.Label, err = label(lbl); err != nil {
+		return Issued{}, err
+	}
+	return c.issue(ctx, m, cr, KindIndexing, n)
+}
+
+func (c *Credentials) views(list []domain.Credential) []CredentialView {
+	now := c.Now().UnixMilli()
+	out := make([]CredentialView, 0, len(list))
+	for _, cr := range list {
+		out = append(out, CredentialView{Credential: cr, Active: cr.RevokedAt == nil && cr.ExpiresAt > now})
+	}
+	return out
+}
+
+// ConnectionCredentials are m's own connection credentials for a project m may see.
+func (c *Credentials) ConnectionCredentials(ctx context.Context, m domain.Member, project int64) ([]CredentialView, error) {
+	if _, err := c.visibleProject(ctx, m, project); err != nil {
+		return nil, err
+	}
+	list, err := c.St.Credentials(ctx, m.ID, domain.CredentialConnection, project)
+	return c.views(list), err
+}
+
+// IndexingTokens are m's own indexing tokens.
+func (c *Credentials) IndexingTokens(ctx context.Context, m domain.Member) ([]CredentialView, error) {
+	list, err := c.St.Credentials(ctx, m.ID, domain.CredentialIndexing, 0)
+	return c.views(list), err
+}
+
+// Revoke ends one of m's own credentials at once.
+func (c *Credentials) Revoke(ctx context.Context, m domain.Member, id int64) error {
+	cr, err := c.St.Credential(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) || err == nil && cr.AccountID != m.ID {
+		return errNoCredential
+	}
+	if err != nil {
+		return err
+	}
+	return c.St.InTx(ctx, func(tx *sql.Tx) error {
+		ok, err := c.St.RevokeCredential(ctx, tx, id, c.Now().UnixMilli())
+		if err != nil || !ok {
+			return err
+		}
+		return c.Audit.Record(ctx, tx, audit.Entry{Action: audit.CredentialRevoke, Outcome: audit.OK, TargetType: "credential",
+			Target: target(id), Detail: map[string]any{"kind": cr.Kind}})
+	})
+}

@@ -48,3 +48,44 @@ type SourceLinkInfo struct {
 	LastFetchAt     *int64  `json:"last_fetch_at"`
 	LastFetchStatus *string `json:"last_fetch_status"`
 }
+
+// ProjectInfo is a project with its owner, language defaults and creation time.
+type ProjectInfo struct {
+	Project
+	Language        string
+	LanguageVersion *string
+	Owner           Person
+	CreatedAt       int64
+}
+
+// ProjectLibrary is one library in a project, under its alias.
+type ProjectLibrary struct {
+	Alias     string
+	Pinned    *string
+	LibraryID int64
+	Name      string
+	Language  string
+}
+
+// Credential kinds of CodeAtlas's own credentials.
+const (
+	CredentialConnection = "connection"
+	CredentialIndexing   = "indexing"
+)
+
+// Credential is a stored connection credential or indexing token (only its hash, never the secret).
+type Credential struct {
+	ID         int64   `json:"id"`
+	Kind       string  `json:"kind"`
+	AccountID  int64   `json:"-"`
+	ProjectID  *int64  `json:"project_id"`
+	LibraryID  *int64  `json:"-"`
+	Library    *string `json:"library,omitempty"`
+	Label      string  `json:"label"`
+	Hint       string  `json:"hint"`
+	Via        string  `json:"via"`
+	CreatedAt  int64   `json:"created_at"`
+	ExpiresAt  int64   `json:"expires_at"`
+	LastUsedAt *int64  `json:"last_used_at"`
+	RevokedAt  *int64  `json:"revoked_at"`
+}
