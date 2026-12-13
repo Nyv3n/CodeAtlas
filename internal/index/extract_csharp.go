@@ -107,12 +107,12 @@ func (f *csharpFile) docFor(n *ts.Node) string {
 
 func (f *csharpFile) modifiers(n *ts.Node) (mods, attrs []string) {
 	mods, attrs = []string{}, []string{}
-	for _, ch := range children(n) {
+	for _, ch := range f.children(n) {
 		switch ch.Kind() {
 		case "modifier":
 			mods = append(mods, f.text(ch))
 		case "attribute_list":
-			for _, a := range namedChildren(ch) {
+			for _, a := range f.namedChildren(ch) {
 				if a.Kind() == "attribute" {
 					attrs = append(attrs, normWS(f.text(a)))
 				}
@@ -124,7 +124,7 @@ func (f *csharpFile) modifiers(n *ts.Node) (mods, attrs []string) {
 
 func (f *csharpFile) param(p *ts.Node, varargs bool) (Param, []string) {
 	mods := []string{}
-	for _, c := range children(p) {
+	for _, c := range f.children(p) {
 		if c.Kind() == "modifier" {
 			mods = append(mods, f.text(c))
 		}
@@ -158,7 +158,7 @@ func (f *csharpFile) params(plist *ts.Node) ([]Param, bool) {
 	if plist == nil {
 		return out, extension
 	}
-	kids := children(plist)
+	kids := f.children(plist)
 	index := func(n *ts.Node) int {
 		for i, k := range kids {
 			if k.Id() == n.Id() {
@@ -218,7 +218,7 @@ func (f *csharpFile) statementSnippet(n *ts.Node) string {
 // nameOf turns 'Go<int>' into 'Go'.
 func (f *csharpFile) nameOf(n *ts.Node) string {
 	if n.Kind() == "generic_name" {
-		for _, c := range children(n) {
+		for _, c := range f.children(n) {
 			if c.Kind() == "identifier" {
 				return f.text(c)
 			}
@@ -240,11 +240,7 @@ func stripGenericArgs(s string) string {
 }
 
 func (f *csharpFile) addCalls(body *ts.Node, pkg, enclosing string) {
-	stack := []*ts.Node{body}
-	for len(stack) > 0 {
-		c := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		stack = append(stack, children(c)...)
+	for _, c := range f.collect(body, "invocation_expression", "object_creation_expression") {
 		var receiver, name string
 		var args *ts.Node
 		switch c.Kind() {
@@ -295,7 +291,7 @@ func (f *csharpFile) addCalls(body *ts.Node, pkg, enclosing string) {
 		argc := -1
 		if args != nil {
 			argc = 0
-			for _, a := range namedChildren(args) {
+			for _, a := range f.namedChildren(args) {
 				if a.Kind() == "argument" {
 					argc++
 				}
@@ -335,7 +331,7 @@ func (f *csharpFile) walkType(node *ts.Node, pkg, owner string, inInterface bool
 	mods = defaultAccess(mods, inInterface, owner != "")
 	ext := []string{}
 	var rplist *ts.Node
-	for _, x := range children(node) {
+	for _, x := range f.children(node) {
 		if x.Kind() == "base_list" {
 			ext = append(ext, normWS(f.text(x)))
 		}
@@ -366,7 +362,7 @@ func (f *csharpFile) walkType(node *ts.Node, pkg, owner string, inInterface bool
 	if body == nil {
 		return
 	}
-	for _, m := range namedChildren(body) {
+	for _, m := range f.namedChildren(body) {
 		switch t := m.Kind(); t {
 		case "class_declaration", "interface_declaration", "enum_declaration", "record_declaration",
 			"record_struct_declaration", "struct_declaration":
@@ -422,13 +418,13 @@ func (f *csharpFile) walkType(node *ts.Node, pkg, owner string, inInterface bool
 			accessors := "{ get; }" // expression-bodied: int X => ...;
 			if acc != nil {
 				var parts []string
-				for _, a := range namedChildren(acc) {
+				for _, a := range f.namedChildren(acc) {
 					if a.Kind() != "accessor_declaration" {
 						continue
 					}
 					var words []string
 					kw := ""
-					for _, c := range children(a) {
+					for _, c := range f.children(a) {
 						if c.Kind() == "modifier" {
 							words = append(words, f.text(c))
 						}
@@ -462,7 +458,7 @@ func (f *csharpFile) walkType(node *ts.Node, pkg, owner string, inInterface bool
 				fmods = append(fmods, "event")
 			}
 			var decl *ts.Node
-			for _, c := range namedChildren(m) {
+			for _, c := range f.namedChildren(m) {
 				if c.Kind() == "variable_declaration" {
 					decl = c
 					break
@@ -472,13 +468,13 @@ func (f *csharpFile) walkType(node *ts.Node, pkg, owner string, inInterface bool
 				continue
 			}
 			ftype := normWS(f.text(field(decl, "type")))
-			for _, d := range namedChildren(decl) {
+			for _, d := range f.namedChildren(decl) {
 				if d.Kind() != "variable_declarator" {
 					continue
 				}
 				nm := field(d, "name")
 				if nm == nil {
-					for _, c := range children(d) {
+					for _, c := range f.children(d) {
 						if c.Kind() == "identifier" {
 							nm = c
 							break
@@ -539,12 +535,12 @@ func (f *csharpFile) walkScope(nodes []*ts.Node, pkg string) {
 			}
 			f.firstNS = append(f.firstNS, full)
 			if body := field(ch, "body"); body != nil {
-				f.walkScope(namedChildren(body), full)
+				f.walkScope(f.namedChildren(body), full)
 			}
 		case "file_scoped_namespace_declaration":
 			pkg = f.text(field(ch, "name"))
 			f.firstNS = append(f.firstNS, pkg)
-			f.walkScope(namedChildren(ch), pkg) // grammars that nest the rest of the file inside it
+			f.walkScope(f.namedChildren(ch), pkg) // grammars that nest the rest of the file inside it
 		case "delegate_declaration":
 			f.walkDelegate(ch, pkg, "", false)
 		default:
@@ -558,7 +554,7 @@ func (f *csharpFile) walkScope(nodes []*ts.Node, pkg string) {
 func (f *csharpFile) using(node *ts.Node) string {
 	var names []*ts.Node
 	isStatic := false
-	for _, c := range children(node) {
+	for _, c := range f.children(node) {
 		if c.IsNamed() && (c.Kind() == "identifier" || c.Kind() == "qualified_name" || c.Kind() == "generic_name") {
 			names = append(names, c)
 		}
@@ -589,7 +585,7 @@ func (csharpExtractor) Parse(src []byte, rel string) (FileFacts, error) {
 	}
 	defer t.Close()
 	f := &csharpFile{tree: t, rel: rel, lines: SplitLines(decode(src)), imports: []string{}}
-	f.walkScope(children(t.root()), "")
+	f.walkScope(t.children(t.root()), "")
 	pkg := ""
 	if len(f.firstNS) > 0 {
 		pkg = f.firstNS[0]

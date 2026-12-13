@@ -81,11 +81,11 @@ func (f *javaFile) javadocFor(n *ts.Node) string {
 
 func (f *javaFile) modifiers(n *ts.Node) (mods, annos []string) {
 	mods, annos = []string{}, []string{}
-	for _, ch := range children(n) {
+	for _, ch := range f.children(n) {
 		if ch.Kind() != "modifiers" {
 			continue
 		}
-		for _, m := range children(ch) {
+		for _, m := range f.children(ch) {
 			switch m.Kind() {
 			case "marker_annotation", "annotation":
 				annos = append(annos, f.text(m))
@@ -104,7 +104,7 @@ func (f *javaFile) params(n *ts.Node) []Param {
 	if plist == nil {
 		return out
 	}
-	for _, p := range namedChildren(plist) {
+	for _, p := range f.namedChildren(plist) {
 		switch p.Kind() {
 		case "formal_parameter":
 			t, nm, dims := field(p, "type"), field(p, "name"), field(p, "dimensions")
@@ -115,7 +115,7 @@ func (f *javaFile) params(n *ts.Node) []Param {
 			out = append(out, Param{Type: normWS(f.text(t)) + f.text(dims), Name: name})
 		case "spread_parameter":
 			var t, d *ts.Node
-			for _, c := range namedChildren(p) {
+			for _, c := range f.namedChildren(p) {
 				if t == nil && c.Kind() != "modifiers" && c.Kind() != "variable_declarator" {
 					t = c
 				}
@@ -156,23 +156,8 @@ func sliceLines(lines []string, a, b int) []string {
 	return lines[a:b]
 }
 
-// collectCalls finds calls depth-first in the order the Python stack walk visits them.
-func collectCalls(body *ts.Node, kinds ...string) []*ts.Node {
-	var found []*ts.Node
-	stack := []*ts.Node{body}
-	for len(stack) > 0 {
-		n := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		if slices.Contains(kinds, n.Kind()) {
-			found = append(found, n)
-		}
-		stack = append(stack, children(n)...)
-	}
-	return found
-}
-
 func (f *javaFile) addCalls(body *ts.Node, enclosing string) {
-	for _, c := range collectCalls(body, "method_invocation", "object_creation_expression", "method_reference") {
+	for _, c := range f.collect(body, "method_invocation", "object_creation_expression", "method_reference") {
 		var receiver, name string
 		var args *ts.Node
 		switch c.Kind() {
@@ -226,7 +211,7 @@ func (f *javaFile) walkType(node *ts.Node, owner string) {
 			ext = append(ext, normWS(f.text(x)))
 		}
 	}
-	for _, x := range children(node) {
+	for _, x := range f.children(node) {
 		if x.Kind() == "extends_interfaces" {
 			ext = append(ext, normWS(f.text(x)))
 		}
@@ -240,11 +225,11 @@ func (f *javaFile) walkType(node *ts.Node, owner string) {
 	if body == nil {
 		return
 	}
-	members := namedChildren(body)
+	members := f.namedChildren(body)
 	// enum constants live directly in enum_body; class body declarations are nested one level
 	for _, m := range slices.Clone(members) {
 		if m.Kind() == "enum_body_declarations" {
-			members = append(members, namedChildren(m)...)
+			members = append(members, f.namedChildren(m)...)
 		}
 	}
 	isInterface := node.Kind() == "interface_declaration"
@@ -268,10 +253,10 @@ func (f *javaFile) walkType(node *ts.Node, owner string) {
 				ret = normWS(f.text(field(m, "type"))) + f.text(field(m, "dimensions"))
 			}
 			throws := []string{}
-			for _, x := range children(m) {
+			for _, x := range f.children(m) {
 				if x.Kind() == "throws" {
 					throws = []string{}
-					for _, t := range namedChildren(x) {
+					for _, t := range f.namedChildren(x) {
 						throws = append(throws, normWS(f.text(t)))
 					}
 				}
@@ -303,7 +288,7 @@ func (f *javaFile) walkType(node *ts.Node, owner string) {
 				fmods = dedupe(append([]string{"public", "static", "final"}, fmods...))
 			}
 			ftype := normWS(f.text(field(m, "type")))
-			for _, d := range namedChildren(m) {
+			for _, d := range f.namedChildren(m) {
 				if d.Kind() != "variable_declarator" {
 					continue
 				}
@@ -347,7 +332,7 @@ func (javaExtractor) Parse(src []byte, rel string) (FileFacts, error) {
 	defer t.Close()
 	f := &javaFile{tree: t, rel: rel, lines: SplitLines(decode(src))}
 	imports := []string{}
-	roots := children(t.root())
+	roots := t.children(t.root())
 	for _, ch := range roots {
 		switch ch.Kind() {
 		case "package_declaration":
