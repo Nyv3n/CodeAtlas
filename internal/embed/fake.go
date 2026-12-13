@@ -1,0 +1,90 @@
+package embed
+
+import (
+	"crypto/sha1" //nolint:gosec // a hash for spreading words over dimensions, not for security
+	"encoding/binary"
+	"math"
+	"strings"
+)
+
+// Dim is the vector length of the embedding model.
+const Dim = 384
+
+// Embedder turns texts into L2-normalised vectors of Dim values.
+type Embedder interface {
+	// Embed returns one vector per text, in order.
+	Embed(texts []string) ([][]float32, error)
+	// Query embeds a single search text.
+	Query(text string) ([]float32, error)
+}
+
+// Fake is the deterministic stand-in for tests and demo data: a normalised bag of hashed words, so texts that
+// share words are close. It equals the Python-era FakeEmbedder value for value.
+type Fake struct{}
+
+// Embed implements Embedder.
+func (Fake) Embed(texts []string) ([][]float32, error) {
+	out := make([][]float32, len(texts))
+	for i, t := range texts {
+		out[i] = fakeVector(t)
+	}
+	return out, nil
+}
+
+// Query implements Embedder.
+func (Fake) Query(text string) ([]float32, error) { return fakeVector(text), nil }
+
+func fakeVector(text string) []float32 {
+	v := make([]float32, Dim)
+	for _, w := range fakeWords(text) {
+		h := sha1.Sum([]byte(w)) //nolint:gosec // see the import
+		for j := 0; j < 12; j += 2 {
+			d := int(binary.BigEndian.Uint16(h[j:])) % Dim
+			if h[12+j/2]&1 != 0 {
+				v[d]++
+			} else {
+				v[d]--
+			}
+		}
+	}
+	var sum float32
+	for _, x := range v {
+		sum += x * x
+	}
+	if n := float32(math.Sqrt(float64(sum))); n != 0 {
+		for i := range v {
+			v[i] /= n
+		}
+	}
+	return v
+}
+
+// fakeWords splits camelCase (a lower-case letter or digit followed by an ASCII capital), lower-cases, and keeps
+// runs of [a-z0-9] of at least two characters.
+func fakeWords(text string) []string {
+	var b strings.Builder
+	var prev rune
+	for i, r := range text {
+		if i > 0 && r >= 'A' && r <= 'Z' && (prev >= 'a' && prev <= 'z' || prev >= '0' && prev <= '9') {
+			b.WriteByte(' ')
+		}
+		b.WriteRune(r)
+		prev = r
+	}
+	var words []string
+	start := -1
+	low := lower(b.String()) // Python str.lower, as the tokenizer uses it
+	for i := 0; i <= len(low); i++ {
+		alnum := i < len(low) && (low[i] >= 'a' && low[i] <= 'z' || low[i] >= '0' && low[i] <= '9')
+		switch {
+		case alnum && start < 0:
+			start = i
+		case !alnum && start >= 0:
+			if i-start >= 2 {
+				words = append(words, low[start:i])
+			}
+			start = -1
+		}
+	}
+	return words
+}

@@ -79,7 +79,7 @@ libraries, Svelte, Vite, pnpm, Caddy, formatter) are recorded in the webmcp-kit 
 
 | File | Version | sha256 | Source | Licence | Why |
 |---|---|---|---|---|---|
-| `onnxruntime-linux-x64-1.31.1.tgz` | 1.31.1 | `c849e36a1ef3e22d4ff217b9d1ce4a3cf5b9467b975610913ae959ad5b16bdc9` | https://github.com/microsoft/onnxruntime/releases/tag/v1.31.1 | MIT | ONNX Runtime shared library for the binding above (exact API match); amd64 image |
+| `onnxruntime-linux-x64-1.31.1.tgz` | 1.31.1 | `c849e36a1ef3e22d4ff217b9d1ce4a3cf5b9467b975610913ae959ad5b16bdc9` | https://github.com/microsoft/onnxruntime/releases/tag/v1.31.1 | MIT | ONNX Runtime shared library for the binding above (exact API match); amd64 image. The extracted `lib/libonnxruntime.so.1.31.1` has sha256 `a96f132e5eb5ca04e23a7d2fc1078fb95aa591e8d71d0f237702ece3a1e0f4ea`, which the embedder checks before loading it |
 | `onnxruntime-linux-aarch64-1.31.1.tgz` | 1.31.1 | `5317505e2da99be65f8e2775ba3c2afd6d2961fd78aba1bd8f56159f48820c78` | same release | MIT | arm64 image |
 
 ### 5.3 Images
