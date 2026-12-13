@@ -161,6 +161,7 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	creds := &service.Credentials{Projects: &service.Projects{Catalog: catalog, St: atlas}, Tokens: a.Tokens, PublicURL: base}
 	rest.Projects{C: creds}.Register(mux)
 	rest.Index{C: creds}.Register(mux)
+	rest.RegisterFallback(mux)
 	shell := web.Handler(o.Web)
 	httpx.Handle(mux, "GET /{$}", shell)
 	httpx.Handle(mux, "GET /assets/", shell)
