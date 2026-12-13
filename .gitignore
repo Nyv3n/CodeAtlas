@@ -7,3 +7,5 @@ __pycache__/
 *.pyc
 docker/secrets/
 docker/.setup-state
+node_modules/
+web/dist/

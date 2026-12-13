@@ -1,0 +1,8 @@
+{
+  "name": "codeatlas",
+  "private": true,
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=26.14.0"
+  }
+}
