@@ -1,0 +1,199 @@
+// Package app wires CodeAtlas together: settings, credentials, logging, keys, the database, the kit's sign-in,
+// allow-list, sessions and audit, the HTTP chain and CodeAtlas's own routes. cmd/codeatlas and the integration
+// tests build the same App.
+package app
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"time"
+
+	"github.com/Nyv3n/webmcp-kit/audit"
+	"github.com/Nyv3n/webmcp-kit/auth/allowlist"
+	"github.com/Nyv3n/webmcp-kit/auth/breakglass"
+	"github.com/Nyv3n/webmcp-kit/auth/handlers"
+	"github.com/Nyv3n/webmcp-kit/auth/oidc"
+	"github.com/Nyv3n/webmcp-kit/auth/secretbox"
+	"github.com/Nyv3n/webmcp-kit/auth/session"
+	"github.com/Nyv3n/webmcp-kit/auth/token"
+	"github.com/Nyv3n/webmcp-kit/httpx"
+	"github.com/Nyv3n/webmcp-kit/logx"
+	"github.com/Nyv3n/webmcp-kit/sqlitex"
+	"github.com/Nyv3n/webmcp-kit/sqlitex/store"
+	"github.com/Nyv3n/webmcp-kit/templates"
+	"github.com/Nyv3n/webmcp-kit/webassets"
+
+	"codeatlas/internal/settings"
+	"codeatlas/internal/storage/sqlite"
+	"codeatlas/internal/transport/web"
+)
+
+// CodeAtlas's credential kinds beyond the kit's.
+const (
+	KindConnection token.Kind = "connection" // cac_: an agent or editor hook connected to one project
+	KindIndexing   token.Kind = "indexing"   // cai_: a script that indexes libraries
+)
+
+// Prefixes are the credential prefixes of every kind (shown once, stored as hashes, redacted in logs).
+var Prefixes = map[token.Kind]string{
+	token.KindSession: "cas_", token.KindOAuthAccess: "caa_", token.KindOAuthRefresh: "car_",
+	token.KindOAuthCode: "cao_", token.KindDeviceCode: "cad_", KindConnection: "cac_", KindIndexing: "cai_",
+}
+
+// Brand is CodeAtlas's name, logo and lead for the server-rendered pages (the web interface draws the same).
+var Brand = templates.Brand{
+	Name: "CodeAtlas",
+	Logo: webassets.Icon{Shapes: []webassets.Shape{
+		{Tag: "circle", Attrs: map[string]string{"cx": "12", "cy": "12", "r": "9"}},
+		{Tag: "path", Attrs: map[string]string{"d": "M3 12h18"}},
+		{Tag: "path", Attrs: map[string]string{"d": "M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"}},
+	}},
+	Lead: "Search the source of your team’s libraries before writing code, for you and your agents.",
+}
+
+// Options are what differs between the service and its tests.
+type Options struct {
+	// Log receives the JSON log (default io.Discard).
+	Log io.Writer
+	// Web is the built web interface (nil: the fallback page).
+	Web fs.FS
+	// Ready are extra readiness probes (e.g. the embedding model); the database is always probed.
+	Ready []func(context.Context) error
+	// Now is the clock (default time.Now).
+	Now func() time.Time
+}
+
+// App is the wired service.
+type App struct {
+	Handler http.Handler    // the complete handler: the kit chain around Mux
+	Mux     *http.ServeMux  // every route, for the public-route check
+	DB      *sqlitex.DB     //
+	Tokens  *token.Registry //
+	Allow   *allowlist.Service
+	Audit   *audit.Log
+	Log     *slog.Logger
+	now     func() time.Time
+}
+
+// Public are CodeAtlas's own routes that answer without credentials, on top of the kit's fixed list (which has the
+// shell and the kit's files): the shell's built assets (no data).
+var Public = []httpx.Route{{Method: "GET", Pattern: "/assets/"}}
+
+// Build wires the service. The caller closes App.DB.
+func Build(ctx context.Context, c settings.Config, o Options) (*App, error) {
+	if o.Log == nil {
+		o.Log = io.Discard
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	k := c.Kit
+	reg, err := token.NewRegistry(Prefixes)
+	if err != nil {
+		return nil, err
+	}
+	log := logx.New(o.Log, k.LogLevel, logx.NewRedactor(reg.RedactPattern(), []string{k.OIDC.ClientSecret, k.AdminToken}, !k.LogEmails))
+	box, err := secretbox.OpenKeyFile(k.SecretKeyFile, true)
+	if err != nil {
+		return nil, err
+	}
+	db, err := sqlite.Open(ctx, filepath.Join(k.DataDir, sqlite.DBFile))
+	if err != nil {
+		return nil, err
+	}
+	a := &App{DB: db, Tokens: reg, Log: log, now: o.Now}
+	if err := a.wire(c, o, box); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return a, nil
+}
+
+func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
+	k := c.Kit
+	base := k.PublicURL.String()
+	st := store.New(a.DB)
+	a.Audit = audit.New(st.Audit, a.Log)
+	sessions := session.NewManager(st.Sessions, session.Options{CookieName: "atlas", Secure: k.PublicURL.Scheme == "https",
+		Idle: k.SessionIdle, Max: k.SessionMax, Tokens: a.Tokens, Now: o.Now})
+	pages, err := templates.New(Brand)
+	if err != nil {
+		return err
+	}
+	hooks := []allowlist.RevokeHook{sessions.RevokeHook()}
+	a.Allow = allowlist.New(st.AllowList, allowlist.Options{AdminEmails: k.AdminEmails, Audit: a.Audit, Now: o.Now}, hooks...)
+	bg, err := breakglass.New(k.AdminToken, k.AdminTokenDisabled)
+	if err != nil {
+		return err
+	}
+	guard := handlers.CSRFGuard(base, box)
+	d := handlers.Deps{
+		RP: oidc.New(oidc.Config{Issuer: k.OIDC.Issuer, ClientID: k.OIDC.ClientID, ClientSecret: k.OIDC.ClientSecret,
+			RedirectURL: base + "/auth/callback"}),
+		Box: box, Sessions: sessions, Allow: a.Allow, CSRF: guard, Audit: a.Audit, Pages: pages,
+		Brand: Brand, PublicURL: base, Log: a.Log,
+	}
+
+	mux := http.NewServeMux()
+	a.Mux = mux
+	health := httpx.Health(append([]func(context.Context) error{a.DB.Ping}, o.Ready...)...)
+	httpx.Handle(mux, "GET /api/v1/healthz", health)
+	httpx.Handle(mux, "GET /api/v1/readyz", health)
+	httpx.Handle(mux, "/auth/", handlers.SignIn(d))
+	httpx.Handle(mux, "GET /api/v1/me", handlers.Me(d, func(*http.Request, allowlist.Account) map[string]any {
+		return map[string]any{"public_url": base}
+	}))
+	al := handlers.AllowList(d)
+	httpx.Handle(mux, "/api/v1/allowlist", al)
+	httpx.Handle(mux, "/api/v1/allowlist/", al)
+	httpx.Handle(mux, "/api/v1/accounts/", al)
+	httpx.Handle(mux, "GET /api/v1/audit", audit.Handler(a.Audit))
+	shell := web.Handler(o.Web)
+	httpx.Handle(mux, "GET /{$}", shell)
+	httpx.Handle(mux, "GET /assets/", shell)
+	httpx.Handle(mux, "GET /_kit/", webassets.Handler())
+
+	a.Handler = httpx.Chain(httpx.Options{
+		Log: a.Log, PublicURL: k.PublicURL, Hosted: k.Hosted, TrustedProxies: k.TrustedProxies,
+		Rate: httpx.RateOptions{PerSecond: k.RateLimit, Burst: k.RateBurst, StrictPerMinute: k.RateStrict},
+		Auth: handlers.NewAuthenticator(handlers.AuthOptions{Sessions: sessions, Allow: a.Allow, Tokens: a.Tokens,
+			BreakGlass: bg, Audit: a.Audit}),
+		CSRF:        guard,
+		Audit:       a.Audit,
+		Public:      Public,
+		CacheShell:  func(r *http.Request) bool { return r.URL.Path == "/" },
+		CacheAssets: func(r *http.Request) bool { return len(r.URL.Path) > 8 && r.URL.Path[:8] == "/assets/" },
+		Now:         o.Now,
+	}, mux)
+	return nil
+}
+
+// Seeder creates what the conformance suite cannot create through the API.
+type Seeder struct{ A *App }
+
+// AllowList puts email on the allow-list; with admin, its account becomes an admin if it exists.
+func (s Seeder) AllowList(email string, admin bool) error {
+	ctx := context.Background()
+	if _, err := s.A.Allow.Add(ctx, allowlist.Actor{Label: "seed"}, email, "", ""); err != nil && !errors.Is(err, allowlist.ErrAlreadyListed) {
+		return err
+	}
+	if !admin {
+		return nil
+	}
+	var id int64
+	err := s.A.DB.R.QueryRowContext(ctx, "SELECT id FROM account WHERE email = ?", email).Scan(&id)
+	if err != nil {
+		return nil //nolint:nilerr // no account yet: admins in ATLAS_ADMIN_EMAILS are promoted at first sign-in
+	}
+	return s.A.Allow.SetAdmin(ctx, allowlist.Actor{Label: "seed"}, id, true)
+}
+
+// AppCredential is not available yet: CodeAtlas's credentials come with the catalog.
+func (s Seeder) AppCredential(token.Kind, string) (string, error) {
+	return "", errors.New("app: no app credentials yet")
+}
