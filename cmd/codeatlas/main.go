@@ -2,7 +2,7 @@
 //
 //	codeatlas serve          start the service
 //	codeatlas check-config   validate the settings, model and runtime hashes, the data directory and the database
-//	codeatlas healthcheck    loopback liveness probe for the container HEALTHCHECK
+//	codeatlas healthcheck    loopback liveness probe for the container HEALTHCHECK; -ready probes readiness
 //	codeatlas backup <file>  write a consistent, integrity-checked copy of the whole state (the file must not exist)
 //	codeatlas restore <file> copy a backup into an empty data directory
 package main
@@ -35,7 +35,7 @@ const usage = `usage: codeatlas <command>
 commands:
   serve          start the service
   check-config   validate the settings, model and runtime hashes, the data directory and the database; exit 0/1
-  healthcheck    loopback liveness probe for the container HEALTHCHECK
+  healthcheck    loopback liveness probe for the container HEALTHCHECK; -ready probes readiness (model loaded)
   backup <file>  write a consistent, integrity-checked copy of the whole state; works while the service runs
   restore <file> copy a backup into an empty data directory (a new volume), then start the service`
 
@@ -48,7 +48,7 @@ func main() {
 }
 
 func run(cmd string, args []string, stdout, stderr io.Writer) int {
-	if (cmd == "backup" || cmd == "restore") != (len(args) == 1) {
+	if (cmd == "backup" || cmd == "restore") && len(args) != 1 || (cmd == "serve" || cmd == "check-config") && len(args) != 0 {
 		_, _ = fmt.Fprintln(stderr, usage)
 		return 2
 	}
@@ -64,7 +64,14 @@ func run(cmd string, args []string, stdout, stderr io.Writer) int {
 	case "check-config":
 		return checkConfig(stdout)
 	case "healthcheck":
-		return healthcheck(stderr)
+		switch {
+		case len(args) == 0:
+			return healthcheck("/api/v1/healthz", stderr)
+		case len(args) == 1 && args[0] == "-ready":
+			return healthcheck("/api/v1/readyz", stderr)
+		}
+		_, _ = fmt.Fprintln(stderr, usage)
+		return 2
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n%s\n", cmd, usage)
 		return 2
@@ -150,7 +157,8 @@ func configCheck(w io.Writer, load func() error, extra ...func() error) int {
 	return 0
 }
 
-func healthcheck(stderr io.Writer) int {
+// healthcheck probes path on the loopback listener: liveness (healthz) or, with -ready, readiness (readyz).
+func healthcheck(path string, stderr io.Writer) int {
 	addr := os.Getenv("ATLAS_LISTEN_ADDR")
 	if addr == "" {
 		addr = "0.0.0.0:8443"
@@ -162,7 +170,7 @@ func healthcheck(stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+port+"/api/v1/healthz", nil) //nolint:gosec // loopback only; the port comes from the operator's setting
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+port+path, nil) //nolint:gosec // loopback only; the port comes from the operator's setting
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
@@ -174,7 +182,7 @@ func healthcheck(stderr io.Writer) int {
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		_, _ = fmt.Fprintln(stderr, "healthz:", resp.Status)
+		_, _ = fmt.Fprintln(stderr, path+":", resp.Status)
 		return 1
 	}
 	return 0
