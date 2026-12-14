@@ -14,7 +14,7 @@
     type ToolError,
   } from '../../atlas/explore';
   import type { PageProps } from '../../lib/page';
-  import VersionSelect from '../../atlas/VersionSelect.svelte';
+  import VersionPicker from '../../atlas/VersionPicker.svelte';
   import { languageLabel } from '../../atlas/languages.svelte';
   import { api } from '../../lib/session';
   import { withView } from '../../lib/view.svelte';
@@ -185,11 +185,11 @@
           help="Releases built for a newer version are left out; a pinned one that needs a newer version is marked."
         >
           {#snippet children(f)}
-            <VersionSelect
+            <VersionPicker
               id={f.id}
               describedby={f.describedby}
               language={versionLanguage}
-              empty={scope?.language_version ? `The view's (${scope.language_version})` : 'Any'}
+              placeholder={scope?.language_version ? `The view's (${scope.language_version})` : 'Any'}
               bind:value={languageVersion}
             />
           {/snippet}

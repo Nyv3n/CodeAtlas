@@ -1,7 +1,8 @@
 <script lang="ts">
   // Tab Releases: the indexed releases; maintainers correct a language version or delete a release.
   import { Button, Dialog, Empty, Field, Time, confirmAction, href, hrefQuery, toast } from '@webmcp-kit/ui';
-  import { languageLabel, loadLanguages, versionsOf } from '../../atlas/languages.svelte';
+  import VersionPicker from '../../atlas/VersionPicker.svelte';
+  import { languageLabel, loadLanguages } from '../../atlas/languages.svelte';
   import { api } from '../../lib/session';
   import {
     channelText,
@@ -27,7 +28,6 @@
     editing = r;
     loadLanguages().catch((e: unknown) => (error = { field: '', text: problemText(e) }));
   }
-  const versions = $derived(versionsOf(lib.language));
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
@@ -137,17 +137,7 @@
         error={error.text}
       >
         {#snippet children(f)}
-          <select
-            class="input input-narrow"
-            id={f.id}
-            aria-describedby={f.describedby}
-            aria-invalid={f.invalid}
-            required
-            bind:value
-          >
-            {#if value && !versions.includes(value)}<option {value}>{value} (detected, not in the list)</option>{/if}
-            {#each versions as v (v)}<option value={v}>{v}</option>{/each}
-          </select>
+          <VersionPicker id={f.id} describedby={f.describedby} invalid={f.invalid} language={lib.language} bind:value />
         {/snippet}
       </Field>
     </form>

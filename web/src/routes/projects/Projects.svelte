@@ -3,7 +3,8 @@
   import { Button, Dialog, Empty, Field, PageHead, Skeleton, Status, Tag, href, toast } from '@webmcp-kit/ui';
   import type { PageProps } from '../../lib/page';
   import { api } from '../../lib/session';
-  import VersionSelect from '../../atlas/VersionSelect.svelte';
+  import VersionPicker from '../../atlas/VersionPicker.svelte';
+  import LanguagePicker from '../../atlas/LanguagePicker.svelte';
   import { catalog, loadLanguages, parserNote } from '../../atlas/languages.svelte';
   import { all, languageLabel, problemField, problemText, type Project } from './project';
 
@@ -140,15 +141,7 @@
       </Field>
       <Field label="Language" error={field === 'language' ? formError : undefined}>
         {#snippet children(f)}
-          <select
-            class="input"
-            id={f.id}
-            aria-describedby={f.describedby}
-            aria-invalid={f.invalid}
-            bind:value={language}
-          >
-            {#each catalog.items as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
-          </select>
+          <LanguagePicker id={f.id} describedby={f.describedby} invalid={f.invalid} bind:value={language} />
         {/snippet}
       </Field>
       <Field
@@ -157,7 +150,7 @@
         error={field === 'language_version' ? formError : undefined}
       >
         {#snippet children(f)}
-          <VersionSelect id={f.id} describedby={f.describedby} invalid={f.invalid} {language} bind:value={version} />
+          <VersionPicker id={f.id} describedby={f.describedby} invalid={f.invalid} {language} bind:value={version} />
         {/snippet}
       </Field>
       <p class="muted">{parserNote}</p>

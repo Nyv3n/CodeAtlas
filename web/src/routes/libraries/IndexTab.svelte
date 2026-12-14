@@ -1,8 +1,8 @@
 <script lang="ts">
   // Tab Index a release (maintainers): archive upload and fetching a ref of the linked Git repository, both as a job
   // whose line JobLine shows; the owner links, replaces or removes the repository.
-  import { Badge, Button, Dialog, Field, Status, Time, confirmAction, toast } from '@webmcp-kit/ui';
-  import VersionSelect from '../../atlas/VersionSelect.svelte';
+  import { Badge, Button, Combobox, Dialog, Field, Status, Time, confirmAction, toast } from '@webmcp-kit/ui';
+  import VersionPicker from '../../atlas/VersionPicker.svelte';
   import { api } from '../../lib/session';
   import { uploadArchive } from '../../lib/upload';
   import { trackJob } from './jobs.svelte';
@@ -24,6 +24,10 @@
   async function upload(e: SubmitEvent) {
     e.preventDefault();
     uploadError = '';
+    if (!version.trim()) {
+      uploadError = 'Enter the version of this release, for example 1.2.0.';
+      return;
+    }
     if (!file) {
       uploadError = 'Choose a .zip or .tar.gz file.';
       return;
@@ -128,6 +132,9 @@
     }
   }
 
+  // The releases already indexed, newest first: choosing one replaces it.
+  const known = $derived([...lib.releases].reverse().map((r) => ({ value: r.version, label: r.version })));
+
   const stateText: Record<string, string> = { token_missing: 'token missing', failed: 'last fetch failed' };
 </script>
 
@@ -138,23 +145,22 @@
       <div class="form-grid">
         <Field label="Version" help="For example 1.2.0. A version that exists is replaced as a whole.">
           {#snippet children(f)}
-            <input
-              class="input"
+            <Combobox
               id={f.id}
-              aria-describedby={f.describedby}
-              autocomplete="off"
-              required
-              bind:value={version}
+              describedby={f.describedby}
+              options={known}
+              emptyText="A new version."
+              bind:query={version}
             />
           {/snippet}
         </Field>
         <Field label="Language version" help="Detected from the build files unless you pick one.">
           {#snippet children(f)}
-            <VersionSelect
+            <VersionPicker
               id={f.id}
               describedby={f.describedby}
               language={lib.language}
-              empty="Detect from the build files"
+              placeholder="Detect from the build files"
               bind:value={uploadLanguage}
             />
           {/snippet}
@@ -226,22 +232,22 @@
           </Field>
           <Field label="Version name (optional)" help="Default: derived from the ref, a leading v dropped.">
             {#snippet children(f)}
-              <input
-                class="input"
+              <Combobox
                 id={f.id}
-                aria-describedby={f.describedby}
-                autocomplete="off"
-                bind:value={fetchVersion}
+                describedby={f.describedby}
+                options={known}
+                emptyText="A new version."
+                bind:query={fetchVersion}
               />
             {/snippet}
           </Field>
           <Field label="Language version" help="Detected from the build files unless you pick one.">
             {#snippet children(f)}
-              <VersionSelect
+              <VersionPicker
                 id={f.id}
                 describedby={f.describedby}
                 language={lib.language}
-                empty="Detect from the build files"
+                placeholder="Detect from the build files"
                 bind:value={fetchLanguage}
               />
             {/snippet}
