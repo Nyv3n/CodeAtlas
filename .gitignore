@@ -9,3 +9,7 @@ docker/secrets/
 docker/.setup-state
 node_modules/
 web/dist/
+bin/
+.cache/
+.data/
+deploy/
