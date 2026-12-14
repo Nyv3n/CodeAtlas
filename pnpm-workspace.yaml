@@ -1,0 +1,20 @@
+# The workspace holds the web interface and the kit's ui package (from the webmcp-kit submodule).
+packages:
+  - web
+  - webmcp-kit/web
+
+# Supply-chain settings
+minimumReleaseAge: 10080
+strictDepBuilds: true
+# No dependency needs an install script (vite 8 uses rolldown; esbuild is not installed).
+allowBuilds:
+  fsevents: false # macOS-only optional dependency; never needs to build here
+blockExoticSubdeps: true
+trustPolicy: no-downgrade
+saveExact: true
+# Also install the linux/x64/musl native bindings (rolldown, pnpm itself) into the store, so the
+# Docker build (node:alpine) can install fully offline from the host store.
+supportedArchitectures:
+  os: [current, linux]
+  cpu: [current, x64]
+  libc: [current, musl]

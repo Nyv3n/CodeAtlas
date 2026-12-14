@@ -1,6 +1,13 @@
-# The build context is the repository root; only what the image needs gets in.
-*
-!atlas/
-!requirements/runtime.lock
-**/__pycache__/
-**/*.pyc
+# The image build gets Go modules, the pnpm executable and the pnpm store through named build contexts.
+.git
+.cache
+bin
+node_modules
+**/node_modules
+web/dist
+.data
+.env
+.env.*
+secrets
+deploy
+.setup-state.json

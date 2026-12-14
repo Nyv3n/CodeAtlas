@@ -1,0 +1,138 @@
+# Shared lint configuration of webmcp-kit and the apps built on it. Apps copy this file to their root
+# unchanged and add their own depguard rules only between "# app:begin" and "# app:end"; the gate check
+# compares everything outside that block with the kit's copy. The kit rules below select files by the
+# import path they deny, never by package directory names, so an app's own internal/config or audit
+# package is not affected. The kit's own layering rules live only in the kit's root .golangci.yml.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint
+    - gosec
+    - misspell
+    - nilerr
+    - noctx
+    - prealloc
+    - revive
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+    - usestdlibvars
+  settings:
+    depguard:
+      rules:
+        # kit:begin
+        kit-testkit-only-in-tests:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+            - "!**/testkit/**"
+            - "!**/cmd/designcheck/**"
+          deny:
+            - pkg: github.com/Nyv3n/webmcp-kit/testkit/conformance
+              desc: the conformance suite is imported only by tests
+            - pkg: github.com/Nyv3n/webmcp-kit/testkit/design
+              desc: the design checker is imported only by tests (and the designcheck CLI)
+            # testkit/devidptest is allowed in test helpers, demos and development tools; its build tag keeps
+            # it out of production builds (-tags webmcpkit_production).
+        # kit:end
+        # app:begin
+        # CodeAtlas layering: dependencies point inward (domain <- storage, cores <- service <- transport).
+        app-domain:
+          list-mode: lax
+          files:
+            - "**/internal/domain/**"
+          deny:
+            - pkg: codeatlas/internal
+              desc: the domain imports no other package of the app
+            - pkg: github.com/Nyv3n/webmcp-kit
+              desc: the domain imports nothing of the kit
+        app-storage:
+          list-mode: lax
+          files:
+            - "**/internal/storage/**"
+          deny:
+            - pkg: codeatlas/internal/service
+              desc: storage imports only the domain
+            - pkg: codeatlas/internal/transport
+              desc: storage imports only the domain
+            - pkg: codeatlas/internal/search
+              desc: storage imports only the domain
+            - pkg: codeatlas/internal/index
+              desc: storage imports only the domain
+            - pkg: codeatlas/internal/embed
+              desc: storage imports only the domain
+        app-cores:
+          list-mode: lax
+          files:
+            - "**/internal/search/**"
+            - "**/internal/index/**"
+            - "**/internal/embed/**"
+          deny:
+            - pkg: codeatlas/internal/service
+              desc: search, index and embed are cores the service uses, not the other way round
+            - pkg: codeatlas/internal/transport
+              desc: cores know nothing of transport
+            - pkg: net/http
+              desc: cores know nothing of transport (outbound fetching goes through the kit egress guard)
+        app-service:
+          list-mode: lax
+          files:
+            - "**/internal/service/**"
+          deny:
+            - pkg: codeatlas/internal/transport
+              desc: the service knows nothing of transport
+            - pkg: codeatlas/internal/storage/sqlite
+              desc: the service uses storage interfaces, wired in cmd
+        app-transport:
+          list-mode: lax
+          files:
+            - "**/internal/transport/**"
+          deny:
+            - pkg: codeatlas/internal/storage
+              desc: transport goes through the service; scope is enforced in storage only
+            - pkg: codeatlas/internal/search
+              desc: transport goes through the service
+            - pkg: codeatlas/internal/index
+              desc: transport goes through the service
+            - pkg: codeatlas/internal/embed
+              desc: transport goes through the service
+        app-web:
+          list-mode: strict
+          files:
+            - "**/internal/transport/web/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/Nyv3n/webmcp-kit/webassets
+        # app:end
+    gosec:
+      excludes:
+        - G104 # covered by errcheck
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: var-naming
+        - name: indent-error-flow
+        - name: error-strings
+        - name: error-return
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+          - noctx
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

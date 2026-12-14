@@ -1,0 +1,922 @@
+package search
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"unicode"
+
+	"codeatlas/internal/index"
+)
+
+// RankerWeights weight the rankers in the fusion: the embedding ranker (of the sketch, else of the query) counts 3x a plain ranker; a code sketch
+// carries the intent and a concrete shape, and with descriptions a plain query's embedding is as reliable. Tuned in
+// the proof of concept on 16 hand-written cases (sketch MRR 0.66 → 0.83; semantic x3 with descriptions: query MRR
+// 0.80 → 0.86).
+var RankerWeights = map[string]float64{"sketch": 3, "semantic": 3}
+
+// SignatureScanMax is the number of in-scope entries up to which the signature ranker scores every callable; above
+// it, only the other rankers' candidates (D-033). A variable so tests can lower it.
+var SignatureScanMax = 50_000
+
+// DeprecatedFactor lowers deprecated entries a little, so a live alternative wins a close call, but no more: a
+// wholly deprecated subsystem is still the answer when nothing replaces it.
+const DeprecatedFactor = 0.9
+
+// MatchThresholds turn the cosine of the best result into a label, per mode: a sketch embeds closer to code than a
+// bare query, and types embed further from a request than members. Calibrated in the proof of concept.
+var MatchThresholds = map[string]struct{ Strong, Related float64 }{
+	"sketch": {0.78, 0.70}, "query": {0.75, 0.70}, "type": {0.75, 0.64},
+}
+
+// LabelOrder orders the match labels, weakest first.
+var LabelOrder = []string{"weak", "related", "strong"}
+
+var wildcard = map[string]bool{"Object": true, "T": true, "E": true, "K": true, "V": true, "R": true, "U": true,
+	"?": true, "*": true, "Any": true}
+
+var interfacePrefix = regexp.MustCompile(`^I([A-Z])`)
+
+// ParseSignature reads a type shape: "(String, int) -> Text", "(Player)", "-> boolean", "String,int->Text".
+// params is nil when the shape names no parameters; ret is "" when it names no return type.
+func ParseSignature(sig string) (params []string, hasParams bool, ret string, hasRet bool) {
+	s := strings.TrimSpace(sig)
+	if s == "" {
+		return nil, false, "", false
+	}
+	if a, b, ok := strings.Cut(s, "->"); ok {
+		s = a
+		if r := strings.TrimSpace(b); r != "" {
+			ret, hasRet = index.NormType(r), true
+		}
+	}
+	s = strings.TrimSpace(strings.Trim(strings.TrimSpace(s), "()"))
+	switch {
+	case s != "":
+		var parts []string
+		depth, cur := 0, ""
+		for _, ch := range s {
+			switch ch {
+			case '<':
+				depth++
+			case '>':
+				depth--
+			}
+			if ch == ',' && depth == 0 {
+				parts = append(parts, cur)
+				cur = ""
+			} else {
+				cur += string(ch)
+			}
+		}
+		parts = append(parts, cur)
+		params = []string{}
+		for _, p := range parts {
+			if p = strings.TrimSpace(p); p != "" {
+				first, _, _ := strings.Cut(p, " ")
+				params = append(params, index.NormType(first))
+			}
+		}
+		hasParams = true
+	case strings.HasPrefix(strings.TrimSpace(sig), "("):
+		params, hasParams = []string{}, true
+	}
+	return params, hasParams, ret, hasRet
+}
+
+func typeMatch(q, t string) float64 {
+	if q == t {
+		return 1
+	}
+	if wildcard[q] || (len([]rune(t)) == 1 && unicode.IsUpper([]rune(t)[0])) {
+		return 0.6
+	}
+	ql := strings.ToLower(interfacePrefix.ReplaceAllString(q, "$1"))
+	tl := strings.ToLower(interfacePrefix.ReplaceAllString(t, "$1"))
+	if strings.Contains(tl, ql) || strings.Contains(ql, tl) {
+		return 0.5
+	}
+	return 0
+}
+
+type sigQuery struct {
+	params    []string
+	hasParams bool
+	ret       string
+	hasRet    bool
+}
+
+func simpleName(s string) string { return s[strings.LastIndex(s, ".")+1:] }
+
+// signatureScore is 0..1; the receiver of an instance method counts as an optional first parameter.
+func signatureScore(q sigQuery, en *Entry) float64 {
+	var ps []struct {
+		Type    string `json:"type"`
+		Varargs bool   `json:"varargs"`
+	}
+	_ = json.Unmarshal([]byte(en.Params), &ps)
+	params := make([]string, len(ps))
+	for i, p := range ps {
+		t := p.Type
+		if p.Varargs {
+			t += "[]"
+		}
+		params[i] = index.NormType(t)
+	}
+	variants := [][]string{params}
+	if en.Kind == "method" && !en.IsStatic {
+		variants = append(variants, append([]string{index.NormType(simpleName(en.Owner))}, params...))
+	}
+	retT := index.NormType(simpleName(en.Owner))
+	if en.Kind != "constructor" {
+		r := en.ReturnType
+		if r == "" {
+			r = "void"
+		}
+		retT = index.NormType(r)
+	}
+	best := 0.0
+	for _, vs := range variants {
+		score, weight := 0.0, 0.0
+		if q.hasParams {
+			weight += 2
+			switch {
+			case len(q.params) == 0 && len(vs) == 0:
+				score += 2
+			case len(q.params) > 0 && len(vs) > 0:
+				remaining := slices.Clone(vs)
+				hit := 0.0
+				for _, qp := range q.params {
+					bestScore, bestIdx := 0.0, -1
+					for i, t := range remaining {
+						// Python's max over (score, index): the highest score, the last of equals
+						if s := typeMatch(qp, t); bestIdx < 0 || s >= bestScore {
+							bestScore, bestIdx = s, i
+						}
+					}
+					if bestScore > 0 {
+						hit += bestScore
+						remaining = slices.Delete(remaining, bestIdx, bestIdx+1)
+					}
+				}
+				score += 2 * hit / float64(max(len(q.params), len(vs)))
+			}
+		}
+		if q.hasRet {
+			weight++
+			score += typeMatch(q.ret, retT)
+		}
+		if weight > 0 {
+			best = math.Max(best, score/weight)
+		}
+	}
+	return best
+}
+
+// Sketch is a guessed method as parsed: its name, owner, derived signature and the calls it makes.
+type Sketch struct {
+	Name      string   `json:"name"`
+	Owner     string   `json:"owner"`
+	Signature string   `json:"signature"`
+	Calls     []string `json:"calls"`
+}
+
+// ParseSketch reads a guessed method ("code sketch") as language ("" = Java); nil when it has no method.
+func ParseSketch(code, language string) *Sketch {
+	if strings.TrimSpace(code) == "" {
+		return nil
+	}
+	if language == "" {
+		language = "java"
+	}
+	ext, ok := index.ForLanguage(language)
+	if !ok {
+		return nil
+	}
+	ms, err := ext.SketchMethods(code)
+	if err != nil || len(ms) == 0 {
+		return nil
+	}
+	m := ms[0]
+	ps := make([]string, len(m.Params))
+	for i, p := range m.Params {
+		ps[i] = p.Type
+		if p.Varargs {
+			ps[i] += "..."
+		}
+	}
+	ret := m.ReturnType
+	if m.Kind == "constructor" {
+		ret = simpleName(m.Owner)
+	} else if ret == "" {
+		ret = "void"
+	}
+	owner := m.Owner
+	if owner == "__Sketch" {
+		owner = ""
+	}
+	calls := m.Calls
+	if calls == nil {
+		calls = []string{}
+	}
+	return &Sketch{Name: m.Name, Owner: owner, Signature: fmt.Sprintf("(%s) -> %s", strings.Join(ps, ", "), ret), Calls: calls}
+}
+
+var (
+	ftsWord = regexp.MustCompile(`[A-Za-z0-9]+`)
+	ftsStop = map[string]bool{"the": true, "a": true, "an": true, "to": true, "of": true, "and": true, "or": true,
+		"for": true, "in": true, "on": true, "with": true, "is": true, "it": true, "that": true, "this": true, "from": true,
+		"by": true, "as": true, "be": true, "are": true, "how": true, "do": true, "i": true, "me": true, "my": true,
+		"get": true, "set": true}
+)
+
+// FTSQuery turns a request into an FTS5 query: its words, split at identifier boundaries, OR-ed.
+func FTSQuery(text string) string {
+	var words []string
+	for _, w := range ftsWord.FindAllString(index.SplitIdent(text), -1) {
+		if len(w) > 1 {
+			words = append(words, w)
+		}
+	}
+	var kept []string
+	for _, w := range words {
+		if !ftsStop[w] {
+			kept = append(kept, w)
+		}
+	}
+	if len(kept) == 0 {
+		kept = words
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, w := range kept {
+		if !seen[w] {
+			seen[w] = true
+			out = append(out, `"`+w+`"`)
+		}
+	}
+	return strings.Join(out, " OR ")
+}
+
+// Query is one search request.
+type Query struct {
+	Query, Signature, Kind, Package, Code string
+	StaticOnly, IncludePrivate            bool
+	Limit                                 int
+	Libraries                             []string
+	Language, LanguageVersion             string
+	Explain                               bool
+}
+
+// Result is a search answer: the results, what the inputs were turned into, and with Explain each result's ranks
+// and factors.
+type Result struct {
+	Results []Obj
+	Info    Obj
+	Explain []Obj
+}
+
+// BestMatch is the best label of the returned results ("" without similarity).
+func (r Result) BestMatch() string {
+	s, _ := r.Info["best_match"].(string)
+	return s
+}
+
+// Search runs a hybrid search in the caller's scope.
+func (e *Engine) Search(ctx context.Context, sc Scope, q Query) (Result, error) {
+	rq, err := e.resolve(ctx, sc, q.Libraries, q.Language, q.LanguageVersion)
+	if err != nil {
+		return Result{}, err
+	}
+	return e.search(ctx, rq, q)
+}
+
+type searchRun struct {
+	e        *Engine
+	rq       *request
+	rowSQL   string
+	args     []any
+	allowed  map[int64]*Entry
+	seen     map[int64]bool
+	simQ     []float32 // the first vector query: shown similarities are to it
+	pool     []int64
+	releases []struct{ id, lib int64 }
+	libIDs   []int64
+}
+
+func (r *searchRun) admit(ctx context.Context, ids []int64) error {
+	var todo []int64
+	for _, id := range ids {
+		if !r.seen[id] {
+			r.seen[id] = true
+			todo = append(todo, id)
+		}
+	}
+	for i := 0; i < len(todo); i += 500 {
+		chunk := todo[i:min(i+500, len(todo))]
+		rows, err := r.e.entries(ctx, r.rowSQL+" AND s.id IN "+idList(chunk), r.args...)
+		if err != nil {
+			return err
+		}
+		for j := range rows {
+			r.allowed[rows[j].ID] = &rows[j]
+		}
+	}
+	return nil
+}
+
+// VectorCandidates is how many entries the vector ranker passes on; the first ExactHead of them are re-scored with
+// the full-precision vectors (research R6), so the head of the ranking is exact.
+const (
+	VectorCandidates = 600
+	ExactHead        = 128
+)
+
+func (r *searchRun) byVector(ctx context.Context, text string) ([]int64, error) {
+	type libScan struct {
+		m  *matrix
+		in []bool
+	}
+	var scans []libScan
+	for _, lib := range r.libIDs {
+		m, err := r.e.vectors(ctx, lib)
+		if err != nil {
+			return nil, err
+		}
+		if len(m.ids) == 0 {
+			continue
+		}
+		mask := make([]bool, len(m.ids))
+		for _, rel := range r.releases {
+			if rel.lib != lib {
+				continue
+			}
+			k, err := r.e.releaseMask(ctx, m, rel.id)
+			if err != nil {
+				return nil, err
+			}
+			for i, x := range k {
+				mask[i] = mask[i] || x
+			}
+		}
+		scans = append(scans, libScan{m, mask})
+	}
+	if len(scans) == 0 {
+		return nil, nil
+	}
+	qv, err := r.e.Emb.Query(text)
+	if err != nil {
+		return nil, err
+	}
+	if r.simQ == nil {
+		r.simQ = qv
+	}
+	type cand struct {
+		id    int64
+		pos   int // position over all scanned rows: the tie-break of a stable sort
+		score float32
+	}
+	var all []cand
+	off := 0
+	for _, s := range scans {
+		for _, h := range s.m.scored(qv, s.in, VectorCandidates) {
+			all = append(all, cand{s.m.ids[h.row], off + h.row, h.score})
+		}
+		off += len(s.m.ids)
+	}
+	if len(all) == 0 {
+		return nil, nil
+	}
+	slices.SortFunc(all, func(a, b cand) int {
+		if c := cmp.Compare(b.score, a.score); c != 0 {
+			return c
+		}
+		return a.pos - b.pos
+	})
+	all = all[:min(VectorCandidates, len(all))]
+	head := make([]int64, min(ExactHead, len(all)))
+	for i := range head {
+		head[i] = all[i].id
+	}
+	exact, err := r.e.exactCosines(ctx, head, qv)
+	if err != nil {
+		return nil, err
+	}
+	rescore(all, ExactHead, func(c cand) float32 { return exact[c.id] })
+	ids := make([]int64, len(all))
+	for i, c := range all {
+		ids[i] = c.id
+	}
+	r.pool = append(r.pool, ids[:min(300, len(ids))]...)
+	var out []int64
+	for i := 0; i < len(ids); i += 150 {
+		chunk := ids[i:min(i+150, len(ids))]
+		if err := r.admit(ctx, chunk); err != nil {
+			return nil, err
+		}
+		for _, id := range chunk {
+			if r.allowed[id] != nil {
+				out = append(out, id)
+			}
+		}
+		if len(out) >= 100 {
+			break
+		}
+	}
+	return out[:min(100, len(out))], nil
+}
+
+// keywordSQL is one library's keyword query: its best 400 FTS hits, filtered, first 100 by (bm25, id).
+const keywordSQL = `SELECT h.id, h.b FROM (SELECT rowid AS id, bm25(%s, 4.0, 1.0, 2.0, 1.0) AS b FROM %s WHERE %s MATCH ? ` +
+	`ORDER BY b LIMIT 400) h CROSS JOIN symbols s ON s.id = h.id CROSS JOIN symbol_versions sv ON sv.symbol_id = h.id ` +
+	`WHERE %s ORDER BY h.b, h.id LIMIT 100`
+
+func (r *searchRun) byKeyword(ctx context.Context, where string, fq string) ([]int64, error) {
+	// One query per library, run in parallel on the read pool: each takes its library's best 400 FTS hits, keeps those
+	// that pass the request's conditions and returns its first 100 by (bm25, id). Merging those by the same order
+	// gives exactly the first 100 of the single UNION ALL query this replaced.
+	type hit struct {
+		id int64
+		b  float64
+	}
+	parts := make([][]hit, len(r.libIDs))
+	errs := make([]error, len(r.libIDs))
+	var wg sync.WaitGroup
+	for i, lib := range r.libIDs {
+		wg.Go(func() {
+			t := fmt.Sprintf("fts_%d", lib)
+			// CROSS JOIN fixes the join order: start from the few hundred hits, never from the releases' entries
+			// integer table names and the request's fixed conditions; values are bound
+			q := fmt.Sprintf(keywordSQL, t, t, t, where) //nolint:gosec // G201: see above
+			rows, err := r.e.DB.QueryContext(ctx, q, append([]any{fq}, r.args...)...)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var h hit
+				if err := rows.Scan(&h.id, &h.b); err != nil {
+					errs[i] = err
+					return
+				}
+				parts[i] = append(parts[i], h)
+			}
+			errs[i] = rows.Err()
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	all := slices.Concat(parts...)
+	slices.SortFunc(all, func(x, y hit) int {
+		if c := cmp.Compare(x.b, y.b); c != 0 {
+			return c
+		}
+		return cmp.Compare(x.id, y.id)
+	})
+	out := make([]int64, 0, min(100, len(all)))
+	for _, h := range all[:min(100, len(all))] {
+		out = append(out, h.id)
+	}
+	r.pool = append(r.pool, out...)
+	return out, nil
+}
+
+// loadReleases reads the request's releases and answers their languages.
+func (r *searchRun) loadReleases(ctx context.Context) (map[string]bool, error) {
+	q := `SELECT v.id, v.lib_id, l.language FROM versions v JOIN libraries l ON l.id = v.lib_id WHERE v.id IN ` + idList(r.rq.ids) //nolint:gosec // G202: integer id list
+	rows, err := r.e.DB.QueryContext(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	langs := map[string]bool{}
+	for rows.Next() {
+		var rel struct{ id, lib int64 }
+		var lang string
+		if err := rows.Scan(&rel.id, &rel.lib, &lang); err != nil {
+			return nil, err
+		}
+		r.releases = append(r.releases, rel)
+		langs[lang] = true
+		if !slices.Contains(r.libIDs, rel.lib) {
+			r.libIDs = append(r.libIDs, rel.lib)
+		}
+	}
+	return langs, rows.Err()
+}
+
+func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, error) {
+	info := Obj{}
+	res := Result{Results: []Obj{}, Info: info}
+	if len(rq.ids) == 0 {
+		return res, nil
+	}
+	where := []string{"sv.version_id IN " + idList(rq.ids)}
+	var args []any
+	if !q.IncludePrivate {
+		where = append(where, "s.visibility IN ('public','protected')")
+	}
+	if q.Kind != "" {
+		var kinds []string
+		for _, k := range strings.Split(q.Kind, ",") {
+			if k = strings.TrimSpace(k); k == "type" {
+				kinds = append(kinds, index.TypeKinds...)
+			} else if k != "" {
+				kinds = append(kinds, k)
+			}
+		}
+		if len(kinds) > 0 {
+			where = append(where, "s.kind IN ("+strings.TrimSuffix(strings.Repeat("?,", len(kinds)), ",")+")")
+			for _, k := range kinds {
+				args = append(args, k)
+			}
+		}
+	}
+	if q.StaticOnly {
+		where = append(where, "s.is_static = 1")
+	}
+	if q.Package != "" {
+		where = append(where, "s.package LIKE ?")
+		args = append(args, q.Package+"%")
+	}
+	cond := strings.Join(where, " AND ")
+	r := &searchRun{e: e, rq: rq, args: args, allowed: map[int64]*Entry{}, seen: map[int64]bool{},
+		rowSQL: `SELECT s.id, s.lib_id, s.key, s.content_hash, s.kind, s.package, s.owner, s.name, s.fqn, s.signature,
+			s.modifiers, s.visibility, s.is_static, s.return_type, s.params, s.throws, s.extends, s.javadoc, s.source,
+			s.annotations, s.deprecated, sv.file, sv.line_start, sv.line_end, sv.usage_count, sv.version_id,
+			v.version, ` + aliasSQL(rq.aliases, "l.id") + `, l.language, v.language_version
+			FROM symbol_versions sv JOIN symbols s ON s.id = sv.symbol_id JOIN versions v ON v.id = sv.version_id
+			JOIN libraries l ON l.id = v.lib_id WHERE ` + cond}
+	langs, err := r.loadReleases(ctx)
+	if err != nil {
+		return res, err
+	}
+	if len(r.releases) == 0 {
+		return res, nil
+	}
+	slices.Sort(r.libIDs)
+	language := rq.lang
+	if language == "" && len(langs) == 1 {
+		for l := range langs {
+			language = l
+		}
+	}
+
+	var rankings [][]int64
+	var names []string
+	sketch := ParseSketch(q.Code, language)
+	if sketch != nil {
+		info["sketch"] = sketch
+	} else {
+		info["sketch"] = nil
+	}
+	signature := q.Signature
+	if sketch != nil && strings.TrimSpace(signature) == "" {
+		signature = sketch.Signature
+		info["signature_from_sketch"] = true
+	}
+	if signature != "" {
+		info["signature"] = signature
+	} else {
+		info["signature"] = nil
+	}
+	code, query := strings.TrimSpace(q.Code), strings.TrimSpace(q.Query)
+	if code != "" && e.Emb != nil {
+		text := code
+		if query != "" {
+			text = query + "\n" + code
+		}
+		rk, err := r.byVector(ctx, text)
+		if err != nil {
+			return res, err
+		}
+		rankings, names = append(rankings, rk), append(names, "sketch")
+	}
+	if query != "" {
+		fq := FTSQuery(q.Query)
+		info["fts_query"] = fq
+		if fq != "" {
+			rk, err := r.byKeyword(ctx, cond, fq)
+			if err != nil {
+				return res, err
+			}
+			rankings, names = append(rankings, rk), append(names, "keyword")
+		}
+		if e.Emb != nil && code == "" {
+			rk, err := r.byVector(ctx, q.Query)
+			if err != nil {
+				return res, err
+			}
+			rankings, names = append(rankings, rk), append(names, "semantic")
+		}
+	}
+	var sq sigQuery
+	sq.params, sq.hasParams, sq.ret, sq.hasRet = ParseSignature(signature)
+	sigScores := map[int64]float64{}
+	var sigOrder []int64
+	if sq.hasParams || sq.hasRet {
+		size := 0
+		for _, rel := range r.releases {
+			n, err := e.ReleaseSize(ctx, rel.id)
+			if err != nil {
+				return res, err
+			}
+			size += n
+		}
+		var sigRows []*Entry
+		if size <= SignatureScanMax || len(rankings) == 0 {
+			all, err := e.entries(ctx, r.rowSQL+" AND s.kind IN ('method','constructor')", r.args...)
+			if err != nil {
+				return res, err
+			}
+			for i := range all {
+				sigRows = append(sigRows, &all[i])
+			}
+		} else {
+			if err := r.admit(ctx, r.pool); err != nil {
+				return res, err
+			}
+			seen := map[int64]bool{}
+			for _, id := range r.pool {
+				if !seen[id] && r.allowed[id] != nil {
+					seen[id] = true
+					sigRows = append(sigRows, r.allowed[id])
+				}
+			}
+			info["signature_scope"] = "candidates"
+		}
+		for _, row := range sigRows {
+			if row.Kind != "method" && row.Kind != "constructor" {
+				continue
+			}
+			if s := signatureScore(sq, row); s >= 0.5 {
+				if _, ok := sigScores[row.ID]; !ok {
+					sigOrder = append(sigOrder, row.ID)
+				}
+				sigScores[row.ID] = s
+				if r.allowed[row.ID] == nil {
+					r.allowed[row.ID] = row
+				}
+			}
+		}
+		rk := slices.Clone(sigOrder)
+		slices.SortStableFunc(rk, func(a, b int64) int { return cmpDesc(sigScores[a], sigScores[b]) })
+		rankings, names = append(rankings, rk[:min(100, len(rk))]), append(names, "signature")
+	}
+
+	fused := map[int64]float64{}
+	var order []int64
+	ranks := map[int64]Obj{}
+	rankers := Obj{}
+	for _, n := range names {
+		rankers[n] = weight(n)
+	}
+	info["rankers"] = rankers
+	for i, rk := range rankings {
+		for pos, id := range rk {
+			if _, ok := fused[id]; !ok {
+				order = append(order, id)
+				ranks[id] = Obj{}
+			}
+			fused[id] += weight(names[i]) / float64(60+pos)
+			ranks[id][names[i]] = pos + 1
+		}
+	}
+	rrf := map[int64]float64{}
+	for id, v := range fused {
+		rrf[id] = v
+	}
+	if err := r.admit(ctx, order); err != nil {
+		return res, err
+	}
+	factors := map[int64][]factor{}
+	for _, id := range order {
+		row := r.allowed[id]
+		var f []factor
+		f = append(f, factor{"usage", 1 + float64(min(row.UsageCount, 20))*0.01})
+		if strings.Contains(row.Package, ".internal") || strings.Contains(row.Package, ".test") || strings.HasSuffix(row.Package, ".mixin") {
+			f = append(f, factor{"internal_package", 0.7})
+		}
+		if row.Deprecated != nil {
+			f = append(f, factor{"deprecated", DeprecatedFactor})
+		}
+		if len(sigScores) > 0 {
+			f = append(f, factor{"signature_fit", 0.5 + sigScores[id]})
+		}
+		if rq.lv != "" {
+			lang := row.LibLanguage
+			lvf := index.RankFactor(parsed(lang, rq.lv), parsed(lang, strOr(row.LibLanguageVersion, "")))
+			if lvf != 1 {
+				f = append(f, factor{"language_version", lvf})
+			}
+		}
+		for _, x := range f {
+			fused[id] *= x.v
+		}
+		factors[id] = f
+	}
+	if len(rankings) == 0 {
+		return res, nil
+	}
+	top := slices.Clone(order)
+	slices.SortStableFunc(top, func(a, b int64) int { return cmpDesc(fused[a], fused[b]) })
+	limit := q.Limit
+	if limit <= 0 {
+		limit = 10
+	}
+	top = top[:min(limit, len(top))]
+	if q.Explain {
+		for _, id := range top {
+			fs := Obj{}
+			for _, x := range factors[id] {
+				fs[x.name] = round(x.v, 3)
+			}
+			res.Explain = append(res.Explain, Obj{"id": id, "ranks": ranks[id], "rrf": round(rrf[id]*100, 3),
+				"factors": fs, "final": round(fused[id]*100, 3)})
+		}
+	}
+	if rq.lv != "" {
+		info["language_version"] = rq.lv
+	} else {
+		info["language_version"] = nil
+	}
+	for _, id := range top {
+		vs, err := e.VersionsOf(ctx, id)
+		if err != nil {
+			return res, err
+		}
+		score := fused[id]
+		var sig *float64
+		if s, ok := sigScores[id]; ok {
+			sig = &s
+		}
+		o := Summarize(r.allowed[id], &score, sig, vs, rq.lv)
+		d, err := index.Summary(ctx, e.DB, id)
+		if err != nil {
+			return res, err
+		}
+		if d != "" {
+			o["summary"] = d // written by an agent: a hint, the source is the truth
+		}
+		res.Results = append(res.Results, o)
+	}
+	if r.simQ != nil {
+		exact, err := e.exactCosines(ctx, top, r.simQ)
+		if err != nil {
+			return res, err
+		}
+		best := ""
+		for i, id := range top {
+			c, ok := exact[id]
+			if !ok {
+				continue
+			}
+			sim := float64(c)
+			o := res.Results[i]
+			o["similarity"] = round(sim, 3)
+			label := MatchLabel(sim, LabelMode(o["kind"].(string), code != ""))
+			o["match"] = label
+			if slices.Index(LabelOrder, label) > slices.Index(LabelOrder, best) {
+				best = label
+			}
+		}
+		if best != "" {
+			info["best_match"] = best
+		} else {
+			info["best_match"] = nil
+		}
+		info["similarity_source"] = "embedding"
+	}
+	return res, nil
+}
+
+type factor struct {
+	name string
+	v    float64
+}
+
+func weight(name string) float64 {
+	if w, ok := RankerWeights[name]; ok {
+		return w
+	}
+	return 1
+}
+
+func cmpDesc(a, b float64) int {
+	switch {
+	case a > b:
+		return -1
+	case a < b:
+		return 1
+	}
+	return 0
+}
+
+func parsed(lang, v string) *float64 {
+	if x, ok := index.ParseVersion(lang, v); ok {
+		return &x
+	}
+	return nil
+}
+
+// LabelMode tells which thresholds judge an entry: types have their own, members those of the request's mode.
+func LabelMode(kind string, sketch bool) string {
+	switch {
+	case isType(kind):
+		return "type"
+	case sketch:
+		return "sketch"
+	}
+	return "query"
+}
+
+// MatchLabel is how close an entry is to the request, from the cosine of their embeddings: strong, related or weak
+// ("probably not what you are looking for").
+func MatchLabel(similarity float64, mode string) string {
+	t := MatchThresholds[mode]
+	switch {
+	case similarity >= t.Strong:
+		return "strong"
+	case similarity >= t.Related:
+		return "related"
+	}
+	return "weak"
+}
+
+// LanguageFields are the language of the release an entry comes from ("Java 8"), and requires_newer_language when
+// that release needs a newer language version than the caller's target.
+func LanguageFields(en *Entry, target string) Obj {
+	lang, lv := en.LibLanguage, strOr(en.LibLanguageVersion, "")
+	out := Obj{"language": index.Display(lang, lv)}
+	if target != "" {
+		if d, ok := index.Distance(parsed(lang, target), parsed(lang, lv)); ok && d < 0 {
+			c, _ := index.Canonical(lang, target)
+			out["requires_newer_language"] = fmt.Sprintf("built for %s, newer than your %s", index.Display(lang, lv), index.Display(lang, c))
+		}
+	}
+	return out
+}
+
+// ImportLine is what to write to use an entry: "import pkg.Type;" in Java, "using Namespace;" in C#.
+func ImportLine(language, pkg, owner, name string) string {
+	if index.NormLanguage(language) == "csharp" {
+		if pkg == "" {
+			return ""
+		}
+		return "using " + pkg + ";"
+	}
+	top := name
+	if owner != "" {
+		top, _, _ = strings.Cut(owner, ".")
+	}
+	return "import " + pkg + "." + top + ";"
+}
+
+// Summarize is a result as answers show it.
+func Summarize(en *Entry, score, sig *float64, versions []string, target string) Obj {
+	ownerSimple := en.Name
+	if en.Owner != "" {
+		ownerSimple = simpleName(en.Owner)
+	}
+	doc, _, _ := strings.Cut(en.Javadoc, "\n\n")
+	out := Obj{
+		"fqn": en.FQN, "kind": en.Kind, "signature": en.Signature,
+		"import":           ImportLine(en.LibLanguage, en.Package, en.Owner, en.Name),
+		"library":          en.Lib + "@" + en.LibVersion,
+		"doc":              cut(doc, 200),
+		"used_in_codebase": en.UsageCount,
+	}
+	if len(versions) > 0 {
+		out["in_versions"] = compactVersions(versions)
+	}
+	for k, v := range LanguageFields(en, target) {
+		out[k] = v
+	}
+	if en.Deprecated != nil {
+		out["deprecated"] = deprecatedValue(en.Deprecated)
+	}
+	if en.Kind == "method" {
+		if en.IsStatic {
+			out["call_as"] = ownerSimple + "." + en.Name + "(...)"
+		} else {
+			out["call_as"] = "<" + ownerSimple + ">." + en.Name + "(...)"
+		}
+	}
+	if score != nil {
+		out["score"] = round(*score*100, 2)
+	}
+	if sig != nil {
+		out["signature_match"] = round(*sig, 2)
+	}
+	return out
+}

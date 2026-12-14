@@ -1,176 +1,166 @@
 # CodeAtlas
 
 A hosted index of your libraries' source code that coding agents search before they write code, check against
-before they finish, and that people browse in a web interface. It runs as one Docker container; members sign in
-with Google; every library and project is private until it is shared.
+before they finish, and that people browse in a web interface. It runs as one container; members sign in with
+OpenID Connect (Google by default); every library and project is private until it is shared.
 
-This file explains how to set it up and run it day to day (connecting agents, backup, upgrade).
+Built on [webmcp-kit](https://github.com/Nyv3n/webmcp-kit) `v1.0.0`, pinned as the git submodule `webmcp-kit/`
+(`git -C webmcp-kit describe --tags --exact-match` prints the tag).
 
 ## What you need
 
 | | |
 |---|---|
-| **Docker** | Docker Engine 24 or newer with the Compose plugin (Docker Desktop on Windows). The setup script offers to install it if it is missing. |
-| **Internet during the build** | The build downloads the base image, the Python packages and the embedding model, each checked against a pinned hash. The running service contacts only Google and the Git hosts an administrator permits. |
-| **A Google OAuth client** | Free. It is what lets the site offer "Sign in with Google". [How to create it](#the-google-oauth-client). |
-| **An address** | Either just this machine (`http://localhost`), or a host name with a certificate, or a host name behind a reverse proxy that does HTTPS. |
+| **Docker** | Docker Engine with Compose v2 (Docker Desktop on Windows and macOS). |
+| **Internet during the build** | The build fetches the base images, the Go and npm packages, ONNX Runtime and the embedding model, each checked against a pinned hash or digest (`requirements/MANIFEST.md`). The running service contacts only the identity provider and the Git hosts an administrator permits. |
+| **An OpenID Connect client** | For Google: a free OAuth client, see [below](#the-google-oauth-client). |
+| **An address** | This machine only, a host name with automatic or your own certificates, or a host name behind your own reverse proxy. |
 
-## Set up with the script
+## Set up
 
-The script takes a fresh checkout to a running service. It asks a few questions, writes the configuration,
-generates the secret key, builds the image, validates everything and starts the container.
-
-**Linux**
-
-```bash
-tools/setup.sh
+```sh
+git submodule update --init
+scripts/setup.ps1                # Windows PowerShell
+sh scripts/setup.sh              # Linux, macOS
 ```
 
-**Windows** (from PowerShell or the Command Prompt; works even when script execution is disabled)
+The setup asks a few questions, writes `.env`, `secrets/` and `deploy/` (compose file, Caddyfile), builds the image,
+lets the service validate its configuration and starts it. `--mode local-oidc` runs it on this machine with a
+development sign-in provider and test people instead (alice is the admin), for trying it out.
 
-```powershell
-tools\setup.cmd
-```
+For a team it asks for the public address, the identity provider (issuer, client id and secret), the administrator
+emails and how HTTPS is done:
 
-It runs six steps:
+| `CADDY_TLS_MODE` | What runs |
+|---|---|
+| `acme` | Caddy in front, with automatic certificates for the public host name |
+| `own-cert` | Caddy in front, with your certificate and key files |
+| `own-proxy` | No Caddy: your reverse proxy forwards to the app's port 8443 (its addresses become `ATLAS_TRUSTED_PROXIES`). It must pass `X-Forwarded-For` and `X-Forwarded-Proto`, must not buffer `/p/*/mcp`, and must accept uploads up to 210 MB. |
+| `localhost` | No TLS; this machine only |
 
-| Step | What happens | Skipped when |
-|---|---|---|
-| 1. Docker | Checks that Docker and Compose are installed, running and new enough. Offers to install Docker if it is missing (asks first). | never; it only checks when Docker is there |
-| 2. Settings | Asks how the service is reached, the administrator emails and the Google client ID. Writes `docker/.env`. | already answered |
-| 3. Secrets | Generates the secret key, asks for the Google client secret (input hidden) and, with your own certificate, copies it. Writes `docker/secrets/`. | the files exist |
-| 4. Image | Builds `codeatlas:2.0.0`. | the image exists and was built from this version of the source |
-| 5. Check | Lets the service validate the configuration and load the model once. | already validated with these settings |
-| 6. Start | Starts the container and waits until it reports healthy. | never; starting an already running, unchanged service does nothing |
-
-### Stopping and resuming
-
-You can stop at any prompt with Ctrl-C, and a step can fail (no network during the build, a wrong setting).
-Run the script again: it continues after the last finished step and does not ask again for what it already has.
-
-- Finished steps are recorded in `docker/.setup-state`.
-- Your answers are kept in `docker/.env` and offered as defaults when you repeat a step.
-- The secret key is generated once and never replaced. The image is only rebuilt when the source changed.
-
-| Linux | Windows | |
-|---|---|---|
-| `tools/setup.sh --status` | `tools\setup.cmd -Status` | show what is done; changes nothing |
-| `tools/setup.sh --redo settings` | `tools\setup.cmd -Redo settings` | answer the questions again (then the check runs again) |
-| `tools/setup.sh --redo secrets` | `tools\setup.cmd -Redo secrets` | replace the Google client secret or the certificate |
-| `tools/setup.sh --redo build` | `tools\setup.cmd -Redo build` | rebuild the image |
-| `tools/setup.sh --redo check` | `tools\setup.cmd -Redo check` | validate again |
-| `tools/setup.sh --reset` | `tools\setup.cmd -Reset` | forget the checkpoints; settings, secrets and the image are kept |
-
-### The three ways to reach the service
-
-The script asks which one you want.
-
-1. **This machine only.** Address `http://localhost:8443`, published on `127.0.0.1` only. No certificate. Good for
-   trying it out; nobody else can reach it.
-2. **A host name with your own certificate.** The service does HTTPS itself. You give the script the paths of the
-   certificate chain and the private key (PEM); it copies them into `docker/secrets/`.
-3. **A host name behind a reverse proxy.** The proxy does HTTPS and forwards to `127.0.0.1:8443`. You give the
-   script the proxy's address as the container sees it. The proxy must pass `X-Forwarded-For` and
-   `X-Forwarded-Proto`, must not buffer `/p/*/mcp`, and must allow uploads up to 200 MB.
+The setup remembers finished steps; run it again to continue after an interruption. `--status` shows them,
+`--redo <step>` repeats one (`kit docker settings secrets images check start`), `--reset` removes the settings,
+secrets and state (never the data volume).
 
 ### The Google OAuth client
 
-1. Open the Google Cloud console → APIs & Services → Credentials → Create credentials → OAuth client ID →
-   **Web application**.
-2. Authorised redirect URI: your address followed by `/auth/callback`, exactly, without a trailing slash. For
-   example `http://localhost:8443/auth/callback`. The script prints the exact value for your answers.
+1. Google Cloud console → APIs & Services → Credentials → Create credentials → OAuth client ID → **Web application**.
+2. Authorised redirect URI: your public address followed by `/auth/callback`, exactly, without a trailing slash.
 3. OAuth consent screen: scopes `openid`, `email`, `profile`.
-4. Google shows a **client ID** and a **client secret**. The script asks for both.
+4. Give the setup the client ID and the client secret (the secret is stored in `secrets/`, never in `.env`).
 
-Who gets in is decided by CodeAtlas, not by Google: only the administrator emails you entered, and the people an
-administrator adds later under Admin → Members.
+Who gets in is decided by CodeAtlas, not by the provider: only the administrator emails you entered, and the people
+an administrator adds later under Admin → Members. The provider must report the email as verified.
 
-### After the script
+### Settings
 
-Open the address, sign in with an administrator account, create a library and index a release into it. To connect
-a coding agent, create a project and open its "Connect an agent" tab.
+Settings are environment variables `ATLAS_*` in `.env` (secrets also as `*_FILE`). The service checks them at start
+and refuses to start with a missing or insecure setting, naming each problem and its fix; check them without starting:
 
-```bash
-docker compose -f docker/compose.yaml logs -f      # follow the log
-docker compose -f docker/compose.yaml down         # stop (the data stays in its Docker volume)
-tools/setup.sh                                     # start again
+```sh
+docker compose -f deploy/compose.yaml --env-file .env run --rm app check-config
 ```
 
-After pulling a new version of the source, run the script again: it notices the change and offers to rebuild.
+## Using it
 
-## Set up by hand
-
-The script only creates the files below and runs the commands after them. Nothing it writes is hidden elsewhere.
-
-| File | Contents |
-|---|---|
-| `docker/.env` | Copy of `docker/.env.example` with `ATLAS_PUBLIC_URL`, `ATLAS_GOOGLE_CLIENT_ID`, `ATLAS_ADMIN_EMAILS` and the HTTPS mode filled in |
-| `docker/secrets/secret_key` | 32 random bytes, base64. Linux: `head -c 32 /dev/urandom \| base64`. It encrypts stored Git tokens; keep a copy with your backups. |
-| `docker/secrets/google_client_secret` | The client secret of the Google OAuth client |
-| `docker/secrets/tls_cert.pem`, `tls_key.pem` | Certificate chain and private key for mode 2; empty files in the other modes (Compose mounts them either way) |
-
-On Linux the files in `docker/secrets/` must be readable by the container's user: mode `644` for the files and
-`700` for the directory, which is what keeps other users of the host out.
-
-```bash
-docker build -f docker/Dockerfile -t codeatlas:2.0.0 .
-docker compose -f docker/compose.yaml run --rm atlas check-config
-docker compose -f docker/compose.yaml up -d
-```
-
-None of these files is committed: `docker/.env`, `docker/secrets/` and `docker/.setup-state` are ignored by Git.
-
-## Running it
+Open the address and sign in with an administrator account. Create a library, then index a release: upload a `.zip`
+or `.tar.gz`, link a repository on a Git host an administrator permitted (Admin → Source hosts), or let a script or an
+agent send the files. To connect a coding agent, create a project, add the libraries it should know, and open the
+project's **Connect an agent** tab: it shows the exact commands for your address.
 
 ### Connecting an agent
 
-Everything a member needs is on the project's "Connect an agent" tab, with the exact commands to copy:
+Each project is its own MCP endpoint, `https://<address>/p/<project>/mcp`.
 
-- **Browser sign-in (recommended)**: `claude mcp add --transport http codeatlas <address>/p/<project slug>/mcp`,
-  then authenticate when the client asks. No secret is stored in any file.
-- **Credential**: create a connection credential on that tab, keep it in `CODEATLAS_TOKEN` in your shell profile and
-  pass it as `--header "Authorization: Bearer ${CODEATLAS_TOKEN}"`. Never write the value into `.mcp.json`, a
-  repository or a chat.
-- **Editor hook (optional)**: re-indexes every source file the agent writes and reports calls that do not exist.
-  Download `codeatlas_hook.py` from the tab into the project's `.claude/` folder (read it first: standard library
-  only), set `CODEATLAS_TOKEN` and `CODEATLAS_HOOK_URL` (shown on the tab), and register it in
-  `.claude/settings.json`:
+```sh
+# the client signs in through the browser (OAuth); you approve it for this project
+claude mcp add --transport http codeatlas https://<address>/p/<project>/mcp
 
-  ```json
-  {"hooks": {"PostToolUse": [{"matcher": "Write|Edit|MultiEdit",
-    "hooks": [{"type": "command", "command": "python .claude/codeatlas_hook.py"}]}]}}
-  ```
-
-### Backup, restore, upgrade
-
-```bash
-docker compose -f docker/compose.yaml exec atlas python -m atlas backup /data/backup-2026-12-10.db
+# or with a connection credential from the project page, kept in your environment
+claude mcp add --transport http codeatlas https://<address>/p/<project>/mcp --header "Authorization: Bearer $CODEATLAS_TOKEN"
 ```
 
-The backup is one file with the whole state, consistent while the service runs. Copy it off the volume; it contains
-every member's code, so protect it like the data volume. Keep a copy of `docker/secrets/secret_key` as well, stored
-separately: without it, stored Git tokens must be entered again and MCP clients must register again.
+Optional editor hook (Claude Code, after every file the agent writes): download `https://<address>/hook/codeatlas-hook.sh`
+(or `.ps1` on Windows) into `.claude/`, set `CODEATLAS_HOOK_URL` (shown on the project page) and `CODEATLAS_TOKEN` (a
+connection credential) in your shell, and register it in `.claude/settings.json`:
 
-Restore into an empty data volume, then start:
-
-```bash
-docker compose -f docker/compose.yaml run --rm atlas restore /data/backup-2026-12-10.db
+```json
+{"hooks": {"PostToolUse": [{"matcher": "Write|Edit|MultiEdit",
+  "hooks": [{"type": "command", "command": "sh .claude/codeatlas-hook.sh"}]}]}}
 ```
 
-Upgrade: take a backup, then run the setup script again (or build the new image and `up -d`). Schema migrations run
-at start inside a transaction; a failed migration leaves the database as it was and the service does not start.
+### Scripts that index
+
+A script signs in with the device flow (client `codeatlas-script`): it prints a link and a code, a member who may
+maintain the library approves it on the page the link opens, and the script receives an indexing token. Tokens can also
+be created by hand under Account → Indexing tokens. The script interface is `/api/v1/index/...`; a connected agent can
+show the whole guide with its `indexing_guide` tool.
+
+## Running it
+
+```sh
+docker compose -f deploy/compose.yaml --env-file .env logs -f app     # follow the log
+docker compose -f deploy/compose.yaml --env-file .env down            # stop (the data stays in its volume)
+scripts/setup.ps1                                                     # start again (or sh scripts/setup.sh)
+```
+
+After pulling a new version, update the submodule (`git submodule update --init`) and run the setup again: it
+rebuilds the image. The database is migrated forward at start; a database written by a newer version is refused and
+left unchanged.
+
+### Backup and restore
+
+A backup is one consistent, integrity-checked copy of the whole state, taken while the service runs:
+
+```sh
+docker compose -f deploy/compose.yaml --env-file .env exec app /app/codeatlas backup /data/backup.db
+docker compose -f deploy/compose.yaml --env-file .env cp app:/data/backup.db ./codeatlas-backup.db
+```
+
+Keep `secrets/` with your backups: the secret key decrypts the stored Git tokens. To restore, start from an empty data
+volume and copy the backup in before the service starts:
+
+```sh
+docker compose -f deploy/compose.yaml --env-file .env down
+docker volume rm <project>_data        # only after you have checked the backup file; this deletes the current data
+docker compose -f deploy/compose.yaml --env-file .env run --rm -v ./codeatlas-backup.db:/restore.db:ro app restore /restore.db
+scripts/setup.ps1                      # or sh scripts/setup.sh
+```
+
+`restore` refuses a data directory that already holds a database. Request history is kept 90 days
+(`ATLAS_RETENTION_REQUESTS_DAYS`), the audit log 365 days (`ATLAS_AUDIT_RETENTION_DAYS`); older entries are deleted at
+start and every hour.
 
 ## If something goes wrong
 
-| What you see | What to do |
+| Symptom | Look at |
 |---|---|
-| The build stops with a hash mismatch | A downloaded file is not the one that was pinned. Do not work around it; check `requirements/MANIFEST.md`. |
-| The build cannot download | The machine needs internet access during the build. For a machine without it, build elsewhere and move the image with `docker save` and `docker load`. |
-| Step 5 names a setting | Repeat the step it belongs to: `--redo settings` or `--redo secrets`. |
-| Google says "redirect_uri_mismatch" | The redirect URI in the Google console must be exactly your address plus `/auth/callback`. |
-| "Sign-in was not possible" | The Google account is not an administrator email and not on the allow-list. |
-| Linux: "permission denied" talking to Docker | The script falls back to `sudo docker`. To avoid that, add your user to the `docker` group and log in again. |
-| The service does not become healthy | The script prints the last log lines. `docker compose -f docker/compose.yaml logs atlas` shows more. |
+| The container does not start | `check-config` (above) names every bad setting; `logs app` shows the rest. |
+| `/api/v1/readyz` answers 503 | The database or the embedding model is not usable; the log says which. `/api/v1/healthz` only says the process runs. |
+| Sign-in is refused | The person is not on the allow-list, or the provider did not report a verified email. The audit log (Admin → Audit log) records every refusal. |
+| An agent gets 401 | Its token expired or was revoked (Account → Agents), or it was approved for another project: each project is its own resource. |
+| Fetching from a Git host fails | The host must be permitted (Admin → Source hosts); the library's link shows the last fetch's outcome. |
 
-Every third-party artefact with its pin and source: [requirements/MANIFEST.md](requirements/MANIFEST.md).
-Licence notices for material copied into this repository: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## Develop
+
+Go 1.27.4, Node 26.14.0, pnpm 12.26.0 and golangci-lint 2.15.0 (exact pins in `requirements/MANIFEST.md`).
+
+```sh
+pnpm install --frozen-lockfile
+scripts/dev.ps1 help        # or: sh scripts/dev.sh help
+scripts/dev.ps1 devidp      # development sign-in provider (one terminal)
+scripts/dev.ps1 serve       # the server (another terminal)
+scripts/dev.ps1 all         # build, test, lint, web checks and the design check
+```
+
+| Path | What |
+|---|---|
+| `cmd/codeatlas` | the binary: `serve`, `check-config`, `healthcheck [-ready]`, `backup <file>`, `restore <file>` |
+| `internal/domain`, `internal/service` | the catalog, projects, credentials, indexing jobs and retrieval rules |
+| `internal/index`, `internal/search`, `internal/embed` | extraction (tree-sitter), hybrid search, the ONNX embedding model |
+| `internal/storage/sqlite` | the database and its migrations |
+| `internal/transport` | REST, MCP and the web shell: thin adapters over the services |
+| `web/` | the Svelte web interface (built into the binary) |
+| `deploy/`, `.env`, `secrets/` | written by the setup; not in the repository |
+
+Third-party licences: `THIRD_PARTY_NOTICES.md`.

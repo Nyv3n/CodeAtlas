@@ -1,0 +1,16 @@
+// The API client and the signed-in person. The kit's session store holds the account and the CSRF token from
+// GET /api/v1/me; every unsafe request sends that token, and a 401 from any request ends the session here.
+import { createClient } from '@webmcp-kit/ui/lib/api';
+import { clearSession, loadSession, session } from '@webmcp-kit/ui/lib/session.svelte';
+
+export const api = createClient({
+  onUnauthorized: () => clearSession(),
+  csrf: () => session.csrfToken,
+});
+
+/** start loads the session once at start-up. */
+export function start(): Promise<void> {
+  return loadSession(api);
+}
+
+export { session };
