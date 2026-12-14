@@ -101,8 +101,8 @@ func (a *App) Close() error {
 }
 
 // Public are CodeAtlas's own routes that answer without credentials, on top of the kit's fixed list (which has the
-// shell and the kit's files): the shell's built assets (no data).
-var Public = []httpx.Route{{Method: "GET", Pattern: "/assets/"}}
+// shell and the kit's files): the shell's built assets and the editor hook's two scripts (no data).
+var Public = []httpx.Route{{Method: "GET", Pattern: "/assets/"}, {Method: "GET", Pattern: "/hook/"}}
 
 // Build wires the service and starts its indexing workers. The caller calls App.Close.
 func Build(ctx context.Context, c settings.Config, o Options) (*App, error) {
@@ -206,11 +206,13 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 			return atlas.ProjectScope(ctx, m, project)
 		}}
 	rest.Retrieval{R: retrieval, St: atlas, M: creds}.Register(mux)
+	rest.Hook{R: retrieval, FileMB: c.Limits.FileMB}.Register(mux)
 	mcpSrv := &atlasmcp.Server{R: retrieval, PublicURL: base, Limits: c.Limits, Display: index.Display, Verify: handlers.MCPVerify}
 	httpx.Handle(mux, atlasmcp.Pattern, mcpSrv.Handler())
 	shell := web.Handler(o.Web)
 	httpx.Handle(mux, "GET /{$}", shell)
 	httpx.Handle(mux, "GET /assets/", shell)
+	httpx.Handle(mux, "GET /hook/", web.HookScripts())
 	httpx.Handle(mux, "GET /_kit/", webassets.Handler())
 
 	a.Handler = httpx.Chain(httpx.Options{

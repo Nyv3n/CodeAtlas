@@ -4,6 +4,7 @@ package rest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -85,3 +86,5 @@ func RegisterFallback(mux *http.ServeMux) {
 	httpx.HandleFunc(mux, "GET /api/v1/openapi.json", OpenAPI(mux))
 	httpx.HandleFunc(mux, "/api/v1/", func(w http.ResponseWriter, r *http.Request) { httpx.WriteProblem(w, r, errNoRoute) })
 }
+
+func jsonUnmarshal(b []byte, v any) error { return json.Unmarshal(b, v) }

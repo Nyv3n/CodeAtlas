@@ -318,8 +318,10 @@ func (r *Retrieval) Reindex(ctx context.Context, c Caller, files, deleted []any,
 			removed = append(removed, p)
 		}
 	}
+	unlock := lockRelease(lib, ver) // read the release and write it back as one step
 	all, err := index.ReleaseSources(ctx, r.Index.R, lib, ver)
 	if err != nil {
+		unlock()
 		return nil, err
 	}
 	for p, t := range sources {
@@ -334,6 +336,7 @@ func (r *Retrieval) Reindex(ctx context.Context, c Caller, files, deleted []any,
 		rel.BuildFiles = nil
 	}
 	report, err := index.WriteRelease(ctx, r.Index.Tx, rel)
+	unlock()
 	if err != nil {
 		return nil, err
 	}

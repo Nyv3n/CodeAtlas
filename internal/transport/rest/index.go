@@ -142,7 +142,7 @@ const DescriptionsLimit = 2 << 20
 func BodyLimits(l settings.Limits) map[string]int64 {
 	archive := int64(l.ArchiveMB+1) << 20
 	return map[string]int64{"/api/v1/index/": max(archive, int64(l.BatchMB+1)<<20), "/api/v1/libraries/": archive,
-		"/api/v1/search": JSONLimit, "/api/v1/check": int64(l.FileMB+1) << 20}
+		"/api/v1/search": JSONLimit, "/api/v1/check": int64(l.FileMB+1) << 20, "/api/v1/hook/": int64(l.FileMB+2) << 20}
 }
 
 var errNoJob = &httpx.Error{Code: "not-found", Detail: "No job with this id is visible to you.",

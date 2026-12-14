@@ -13,15 +13,16 @@ import (
 // Access levels of an operation (x-access). Library and project levels are decided per resource from stored rights;
 // an operation on something the caller may not see answers 404 as if it did not exist.
 const (
-	accessPublic     = "public"             // no credentials
-	accessSignedIn   = "signed-in"          // any signed-in person (session cookie, CSRF on changes)
-	accessReader     = "library-reader"     // who may read the library
-	accessMaintainer = "library-maintainer" // who may index into and describe the library
-	accessManager    = "library-manager"    // the library's owner and administrators
-	accessMember     = "project-member"     // the project's owner and the members it is shared with
-	accessOwner      = "project-owner"      // the project's owner
-	accessAdmin      = "admin"              // administrators
-	accessIndexing   = "indexing-token"     // an indexing token (scripts)
+	accessPublic     = "public"                // no credentials
+	accessSignedIn   = "signed-in"             // any signed-in person (session cookie, CSRF on changes)
+	accessReader     = "library-reader"        // who may read the library
+	accessMaintainer = "library-maintainer"    // who may index into and describe the library
+	accessManager    = "library-manager"       // the library's owner and administrators
+	accessMember     = "project-member"        // the project's owner and the members it is shared with
+	accessOwner      = "project-owner"         // the project's owner
+	accessAdmin      = "admin"                 // administrators
+	accessIndexing   = "indexing-token"        // an indexing token (scripts)
+	accessConnection = "connection-credential" // a connection credential of the project in the path (editor hook)
 )
 
 type routeDoc struct{ summary, access string }
@@ -84,6 +85,7 @@ var routeDocs = map[string]routeDoc{
 	"GET /api/v1/index/libraries/{name}/undescribed":                 {"Entries without a description (limit, cursor)", accessIndexing},
 	"POST /api/v1/index/libraries/{name}/descriptions":               {"Store descriptions by entry key and content hash", accessIndexing},
 	"POST /api/v1/libraries/{id}/releases/{version}/archive":         {"Upload a release as a zip or tar.gz (202 with a job)", accessMaintainer},
+	"POST /api/v1/hook/p/{slug}/file":                                {"Editor hook: index and check a written file in your working copy (Claude Code hook output)", accessConnection},
 	"GET /api/v1/jobs/{id}":                                          {"An indexing job: yours, or of a library you maintain", accessSignedIn},
 	"GET /api/v1/device/{code}":                                      {"A script's pending sign-in: what it asks for", accessSignedIn},
 	"POST /api/v1/device/{code}/approve":                             {"Approve a script's sign-in (an indexing token for a library you maintain)", accessSignedIn},
@@ -166,15 +168,19 @@ func buildOpenAPI(routes []httpx.Route) map[string]any {
 			"description": "The web interface's API. Lists answer {\"items\": [...], \"next_cursor\": ...}; errors are RFC 9457 problems."},
 		"paths": paths,
 		"components": map[string]any{"securitySchemes": map[string]any{
-			"session":  map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-atlas_session", "description": "Signed-in person; changes need Origin and X-CSRF-Token from GET /api/v1/me"},
-			"indexing": map[string]any{"type": "http", "scheme": "bearer", "description": "Indexing token (cai_...)"},
+			"session":    map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-atlas_session", "description": "Signed-in person; changes need Origin and X-CSRF-Token from GET /api/v1/me"},
+			"indexing":   map[string]any{"type": "http", "scheme": "bearer", "description": "Indexing token (cai_...)"},
+			"connection": map[string]any{"type": "http", "scheme": "bearer", "description": "Connection credential of the project (cac_...)"},
 		}},
 	}
 }
 
 func securityOf(access string) string {
-	if access == accessIndexing {
+	switch access {
+	case accessIndexing:
 		return "indexing"
+	case accessConnection:
+		return "connection"
 	}
 	return "session"
 }
