@@ -96,6 +96,7 @@ type Request struct {
 	At             int64
 	AccountID      int64
 	ProjectID      *int64
+	ProjectName    string // read with the history; "" when the project is gone
 	Channel, Tool  string
 	Query          string
 	Args           string // JSON object

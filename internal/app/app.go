@@ -187,6 +187,7 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 			}
 			return atlas.ProjectScope(ctx, m, project)
 		}}
+	rest.Retrieval{R: retrieval, St: atlas, M: creds}.Register(mux)
 	mcpSrv := &atlasmcp.Server{R: retrieval, PublicURL: base, Limits: c.Limits, Display: index.Display, Verify: handlers.MCPVerify}
 	httpx.Handle(mux, atlasmcp.Pattern, mcpSrv.Handler())
 	shell := web.Handler(o.Web)

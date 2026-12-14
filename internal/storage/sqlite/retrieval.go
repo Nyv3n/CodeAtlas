@@ -82,3 +82,70 @@ func (st *Store) AddNote(ctx context.Context, n domain.Note) (int64, error) {
 	})
 	return id, err
 }
+
+// Notes are the notes on an entry name in a library, oldest first.
+func (st *Store) Notes(ctx context.Context, lib int64, fqn string) ([]domain.Note, error) {
+	return st.notes(ctx, `WHERE lib_id = ? AND fqn = ? ORDER BY created_at, id`, lib, fqn)
+}
+
+// Note reads one note; ErrNotFound when there is none.
+func (st *Store) Note(ctx context.Context, id int64) (domain.Note, error) {
+	ns, err := st.notes(ctx, `WHERE id = ?`, id)
+	if err != nil {
+		return domain.Note{}, err
+	}
+	if len(ns) == 0 {
+		return domain.Note{}, ErrNotFound
+	}
+	return ns[0], nil
+}
+
+func (st *Store) notes(ctx context.Context, where string, args ...any) ([]domain.Note, error) {
+	q := `SELECT id, lib_id, fqn, version_range, text, author, author_account_id, project_id, kind, created_at FROM notes ` + where //nolint:gosec // G202: fixed conditions
+	rows, err := st.db.R.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.Note
+	for rows.Next() {
+		var n domain.Note
+		if err := rows.Scan(&n.ID, &n.LibraryID, &n.FQN, &n.Versions, &n.Text, &n.Author, &n.AuthorAccountID, &n.ProjectID,
+			&n.Kind, &n.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+// DeleteNote removes a note.
+func (st *Store) DeleteNote(ctx context.Context, id int64) error {
+	return st.db.InTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM notes WHERE id = ?`, id)
+		return err
+	})
+}
+
+// Requests are account's own requests, newest first, before the request id before (0: from the newest).
+func (st *Store) Requests(ctx context.Context, account int64, limit int, before int64) ([]domain.Request, error) {
+	rows, err := st.db.R.QueryContext(ctx, `SELECT r.id, r.at, r.project_id, coalesce(p.name, ''), r.channel, r.tool,
+		coalesce(r.query, ''), coalesce(r.args, '{}'), coalesce(r.scope, 'null'), r.verdict, r.best_similarity,
+		coalesce(r.n_results, 0), coalesce(r.results, '[]'), coalesce(r.ms, 0), r.error
+		FROM requests r LEFT JOIN projects p ON p.id = r.project_id
+		WHERE r.account_id = ? AND (? = 0 OR r.id < ?) ORDER BY r.id DESC LIMIT ?`, account, before, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.Request
+	for rows.Next() {
+		r := domain.Request{AccountID: account}
+		if err := rows.Scan(&r.ID, &r.At, &r.ProjectID, &r.ProjectName, &r.Channel, &r.Tool, &r.Query, &r.Args, &r.Scope,
+			&r.Verdict, &r.BestSimilarity, &r.NResults, &r.Results, &r.Ms, &r.Error); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
