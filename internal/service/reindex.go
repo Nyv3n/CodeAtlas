@@ -97,7 +97,7 @@ func (s recentSearch) alias() string {
 func (r *Retrieval) linkEdit(ctx context.Context, m domain.Member, project, lib int64, added []index.Added,
 	references []string, aliases map[string]int64) ([]search.Obj, error) {
 	now := r.now()
-	reqs, err := r.St.RecentSearches(ctx, m.ID, project, now.Add(-linkWindow).Unix(), linkRecent)
+	reqs, err := r.St.RecentSearches(ctx, m.ID, project, now.Add(-linkWindow).UnixMilli(), linkRecent)
 	if err != nil {
 		return nil, err
 	}
@@ -445,7 +445,7 @@ func (r *Retrieval) workspace(ctx context.Context, m domain.Member, project int6
 	if id == 0 {
 		err = r.St.InTx(ctx, func(tx *sql.Tx) error {
 			var err error
-			id, err = r.St.CreateWorkspace(ctx, tx, m.ID, project, language, r.now().Unix())
+			id, err = r.St.CreateWorkspace(ctx, tx, m.ID, project, language, r.now().UnixMilli())
 			return err
 		})
 		if errors.Is(err, domain.ErrConflict) {
@@ -455,9 +455,6 @@ func (r *Retrieval) workspace(ctx context.Context, m domain.Member, project int6
 			return 0, "", err
 		}
 	}
-	li, err := r.St.Library(ctx, id)
-	if err != nil {
-		return 0, "", err
-	}
-	return id, li.Language, nil
+	lang, err := r.St.LibraryLanguage(ctx, id)
+	return id, lang, err
 }

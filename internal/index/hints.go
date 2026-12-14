@@ -236,7 +236,7 @@ func SetSummaries(ctx context.Context, db DB, emb embed.Embedder, lib int64, ite
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO summaries (lib_id, key, content_hash, text, origin_account_id, model, created_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?)`, lib, it.Key, it.ContentHash, it.Text, origin, model, now.Unix()); err != nil {
+				VALUES (?, ?, ?, ?, ?, ?, ?)`, lib, it.Key, it.ContentHash, it.Text, origin, model, now.UnixMilli()); err != nil {
 				return err
 			}
 			if err := refreshDocs(ctx, tx, lib, `s.key = ? AND s.content_hash = ?`, it.Key, it.ContentHash); err != nil {
@@ -269,7 +269,7 @@ func AddQueryLink(ctx context.Context, db DB, emb embed.Embedder, l QueryLink) (
 	added := false
 	err := db.Tx.InTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO query_links (request_id, lib_id, key, fqn, query, how, score, at, account_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, l.Request, l.Library, l.Key, l.FQN, l.Query, l.How, math.Round(l.Score*1000)/1000, l.At.Unix(), l.Account)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, l.Request, l.Library, l.Key, l.FQN, l.Query, l.How, math.Round(l.Score*1000)/1000, l.At.UnixMilli(), l.Account)
 		if err != nil {
 			return err
 		}

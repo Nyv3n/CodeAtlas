@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strconv"
 
 	"codeatlas/internal/domain"
@@ -17,6 +18,16 @@ func (st *Store) CreateWorkspace(ctx context.Context, tx *sql.Tx, account, proje
 		return 0, conflict(err)
 	}
 	return res.LastInsertId()
+}
+
+// LibraryLanguage is the language of a library or working copy.
+func (st *Store) LibraryLanguage(ctx context.Context, id int64) (string, error) {
+	var lang string
+	err := st.db.R.QueryRowContext(ctx, `SELECT language FROM libraries WHERE id = ?`, id).Scan(&lang)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return lang, err
 }
 
 // LogRequest stores one request of a member's history.
@@ -36,7 +47,7 @@ func (st *Store) LogRequest(ctx context.Context, r domain.Request) (int64, error
 	return id, err
 }
 
-// RecentSearches are account's newest successful searches in a project since a time (Unix seconds), newest first.
+// RecentSearches are account's newest successful searches in a project since a time (unix milliseconds), newest first.
 func (st *Store) RecentSearches(ctx context.Context, account, project, since int64, limit int) ([]domain.Request, error) {
 	rows, err := st.db.R.QueryContext(ctx, `SELECT id, at, coalesce(query, ''), coalesce(args, '{}'), coalesce(results, '[]')
 		FROM requests WHERE account_id = ? AND project_id = ? AND tool = 'search' AND at >= ? AND error IS NULL

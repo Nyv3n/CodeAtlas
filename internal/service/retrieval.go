@@ -40,6 +40,7 @@ type RetrievalStore interface {
 	Project(ctx context.Context, id int64) (domain.ProjectInfo, error)
 	ProjectBySlug(ctx context.Context, slug string) (domain.ProjectInfo, error)
 	Library(ctx context.Context, id int64) (domain.LibraryInfo, error)
+	LibraryLanguage(ctx context.Context, id int64) (string, error)
 	GrantOf(ctx context.Context, library, account int64) (*domain.GrantLevel, error)
 	Workspace(ctx context.Context, project, account int64) (int64, error)
 	CreateWorkspace(ctx context.Context, tx *sql.Tx, account, project int64, language string, now int64) (int64, error)
@@ -145,7 +146,7 @@ func jsonText(v any) string {
 
 // log stores one request of the member's history. It never fails the request.
 func (r *Retrieval) log(ctx context.Context, c Caller, l logged, out any, ms float64, errMsg string) int64 {
-	req := domain.Request{At: r.now().Unix(), AccountID: c.AccountID, Channel: c.Channel, Tool: l.tool,
+	req := domain.Request{At: r.now().UnixMilli(), AccountID: c.AccountID, Channel: c.Channel, Tool: l.tool,
 		Query: cutRunes(l.query, 2000), Args: cutRunes(jsonText(l.args), 8000), Scope: jsonText(l.libraries),
 		Ms: math.Round(ms*10) / 10, Results: "[]"}
 	if l.args == nil {
@@ -424,7 +425,7 @@ func (r *Retrieval) AddNote(ctx context.Context, c Caller, fqn, text, versions, 
 			author = m.Email
 		}
 		n := domain.Note{LibraryID: e.LibraryID, FQN: fqn, Versions: cutRunes(versions, 60), Text: strings.TrimSpace(text),
-			Author: author, AuthorAccountID: &m.ID, Kind: "note", CreatedAt: r.now().Unix()}
+			Author: author, AuthorAccountID: &m.ID, Kind: "note", CreatedAt: r.now().UnixMilli()}
 		if c.ProjectID != 0 {
 			n.ProjectID = &c.ProjectID
 		}
