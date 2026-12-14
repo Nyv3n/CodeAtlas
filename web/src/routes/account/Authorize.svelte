@@ -1,10 +1,11 @@
 <script lang="ts">
-  // Placeholder until the screen is built (tasks T099 to T102).
-  import { PageHead } from '@webmcp-kit/ui';
+  // Agent connection approval: the kit's consent page. The project is the one in the agent's MCP address
+  // (`/p/<project>/mcp`), named by the request's resource; approving sends the browser back to the agent.
+  import { ConsentPage } from '@webmcp-kit/ui';
   import type { PageProps } from '../../lib/page';
+  import { api } from '../../lib/session';
 
-  let props: PageProps = $props();
-  $effect(() => void props);
+  let { query }: PageProps = $props();
 </script>
 
-<PageHead title="Connect an agent" />
+<ConsentPage client={api} {query} ondone={(to) => window.location.assign(to)} />
