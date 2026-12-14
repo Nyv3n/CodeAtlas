@@ -23,4 +23,6 @@ RUN --network=none mkdir -p /out/ort && tar -xzf /tmp/ort.tgz -C /out/ort --stri
 # The embedder's defaults: ATLAS_ORT_LIBRARY=/usr/lib/codeatlas/libonnxruntime.so, ATLAS_MODEL_DIR=/models.
 KIT_EXTRA_RUNTIME_COPY='COPY --from=server /out/ort/lib/libonnxruntime.so.1.31.1 /usr/lib/codeatlas/libonnxruntime.so
 COPY --from=server /out/models /models'
+# The manifest whose row "| webmcp-kit | <tag> | <commit> | ... |" the gate check reads, relative to the app root.
+KIT_MANIFEST='requirements/MANIFEST.md'
 KIT_EXTRA_TARGETS=''
