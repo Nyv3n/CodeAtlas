@@ -15,7 +15,10 @@ let loading: Promise<CatalogLanguage[]> | null = null;
 export function loadLanguages(): Promise<CatalogLanguage[]> {
   loading ??= api
     .get<{ items: CatalogLanguage[] }>('/languages')
-    .then((p) => (state.items = p.items))
+    .then((p) => {
+      state.items = p.items;
+      return p.items;
+    })
     .catch((e: unknown) => {
       loading = null;
       throw e;
