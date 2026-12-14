@@ -45,6 +45,8 @@ in `go.sum` at the versions of its `MANIFEST.md`.
 The web package `web/` pins these kit-approved packages itself (exact versions in `web/package.json`, integrity in
 `pnpm-lock.yaml`, fetched from registry.npmjs.org), because the kit's `fmt` and `all` targets run them from the app's
 web package. Vetting is the kit's (its `MANIFEST.md`, 2026-12-13); adopted here 2026-12-14 with the owner's approval.
+Every other development dependency in `web/package.json` (Svelte, the Vite plugin, svelte-check, TypeScript, Vite,
+Vitest, Testing Library, jsdom) has exactly the kit's pin and is recorded in the kit's `MANIFEST.md`.
 
 | Package | Version | Integrity | Why |
 |---|---|---|---|
@@ -68,7 +70,6 @@ web package. Vetting is the kit's (its `MANIFEST.md`, 2026-12-13); adopted here 
 | File | Version | sha256 | Source | Licence | Why |
 |---|---|---|---|---|---|
 | `onnxruntime-linux-x64-1.31.1.tgz` | 1.31.1 | `c849e36a1ef3e22d4ff217b9d1ce4a3cf5b9467b975610913ae959ad5b16bdc9` | https://github.com/microsoft/onnxruntime/releases/tag/v1.31.1 | MIT | ONNX Runtime shared library for the binding above (exact API match); amd64 image. The extracted `lib/libonnxruntime.so.1.31.1` has sha256 `a96f132e5eb5ca04e23a7d2fc1078fb95aa591e8d71d0f237702ece3a1e0f4ea`, which the embedder checks before loading it |
-| `onnxruntime-linux-aarch64-1.31.1.tgz` | 1.31.1 | `5317505e2da99be65f8e2775ba3c2afd6d2961fd78aba1bd8f56159f48820c78` | same release | MIT | arm64 image |
 
 ### 3.3 Images
 
@@ -76,8 +77,10 @@ web package. Vetting is the kit's (its `MANIFEST.md`, 2026-12-13); adopted here 
 |---|---|---|---|
 | `gcr.io/distroless/cc-debian13:nonroot` | `sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd` (multi-arch index) | https://github.com/GoogleContainerTools/distroless | Runtime base with glibc, libstdc++ and libgcc_s for ONNX Runtime and the tree-sitter runtime; non-root uid 65532; verify with cosign (keyless, issuer `https://accounts.google.com`, identity `keyless@distroless.iam.gserviceaccount.com`) |
 
-`golang.org/x/tools` v0.52.0 appears in `go.sum` only with its `go.mod` hash (module graph of `golang.org/x/text`); no
-package of it is compiled in.
+`go.sum` holds exactly the kit's `go.sum` plus the modules of 3.1 (checked 2026-12-14). `golang.org/x/tools` v0.52.0
+comes with the kit's module graph (a test dependency of the MCP SDK); no package of it is compiled in.
 
-Rejected: `github.com/shota3506/onnxruntime-purego` (unstable, older runtime). The build-stage images
-(`golang`, `node`) are pinned by digest in the kit's `MANIFEST.md`.
+The image is built for linux/amd64 only. The build-stage images (`golang`, `node`) and the development provider's base
+(`gcr.io/distroless/static-debian13:nonroot`, local-oidc mode only) are pinned by digest in the kit's `MANIFEST.md`.
+
+Rejected: `github.com/shota3506/onnxruntime-purego` (unstable, older runtime).
