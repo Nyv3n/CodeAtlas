@@ -19,7 +19,8 @@ ADD --checksum=sha256:c849e36a1ef3e22d4ff217b9d1ce4a3cf5b9467b975610913ae959ad5b
 ADD --checksum=sha256:51f1bd0addd6e859e42c2c8021a5e5461385bb676a649f4b269aa445449f2431 https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/model_optimized.onnx /out/models/model_optimized.onnx
 ADD --checksum=sha256:d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66 https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer.json /out/models/tokenizer.json
 RUN --network=none mkdir -p /out/ort && tar -xzf /tmp/ort.tgz -C /out/ort --strip-components=1 \
- && echo '\''a96f132e5eb5ca04e23a7d2fc1078fb95aa591e8d71d0f237702ece3a1e0f4ea  /out/ort/lib/libonnxruntime.so.1.31.1'\'' | sha256sum -c -'
+ && echo '\''a96f132e5eb5ca04e23a7d2fc1078fb95aa591e8d71d0f237702ece3a1e0f4ea  /out/ort/lib/libonnxruntime.so.1.31.1'\'' | sha256sum -c - \
+ && chmod 0755 /out/models && chmod 0644 /out/models/* /out/ort/lib/libonnxruntime.so.1.31.1'
 # The embedder's defaults: ATLAS_ORT_LIBRARY=/usr/lib/codeatlas/libonnxruntime.so, ATLAS_MODEL_DIR=/models.
 KIT_EXTRA_RUNTIME_COPY='COPY --from=server /out/ort/lib/libonnxruntime.so.1.31.1 /usr/lib/codeatlas/libonnxruntime.so
 COPY --from=server /out/models /models'
