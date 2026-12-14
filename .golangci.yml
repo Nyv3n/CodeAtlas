@@ -1,6 +1,8 @@
 # Shared lint configuration of webmcp-kit and the apps built on it. Apps copy this file to their root
 # unchanged and add their own depguard rules only between "# app:begin" and "# app:end"; the gate check
-# compares everything outside that block with the kit's copy.
+# compares everything outside that block with the kit's copy. The kit rules below select files by the
+# import path they deny, never by package directory names, so an app's own internal/config or audit
+# package is not affected. The kit's own layering rules live only in the kit's root .golangci.yml.
 version: "2"
 
 run:
@@ -27,54 +29,6 @@ linters:
     depguard:
       rules:
         # kit:begin
-        # Kit layering: dependencies point inward. The core imports nothing of the kit; the auth
-        # packages import only the core; handlers and templates are outermost; testkit is for tests.
-        kit-core:
-          list-mode: lax
-          files:
-            - "**/auth/token/**"
-            - "**/auth/secretbox/**"
-            - "**/config/**"
-            - "**/logx/**"
-            - "**/sqlitex/*.go"
-            - "**/webassets/**"
-          deny:
-            - pkg: github.com/Nyv3n/webmcp-kit
-              desc: core packages import nothing of the kit
-        kit-auth:
-          list-mode: lax
-          files:
-            - "**/audit/**"
-            - "**/auth/session/**"
-            - "**/auth/oidc/**"
-            - "**/auth/allowlist/**"
-            - "**/auth/csrf/**"
-            - "**/auth/breakglass/**"
-          deny:
-            - pkg: github.com/Nyv3n/webmcp-kit/auth/oauthas
-              desc: auth packages import only the core
-            - pkg: github.com/Nyv3n/webmcp-kit/auth/handlers
-              desc: auth packages import only the core
-            - pkg: github.com/Nyv3n/webmcp-kit/httpx
-              desc: auth packages import only the core
-            - pkg: github.com/Nyv3n/webmcp-kit/mcpx
-              desc: auth packages import only the core
-            - pkg: github.com/Nyv3n/webmcp-kit/egress
-              desc: auth packages import only the core
-            - pkg: github.com/Nyv3n/webmcp-kit/templates
-              desc: auth packages import only the core
-        kit-server:
-          list-mode: lax
-          files:
-            - "**/auth/oauthas/**"
-            - "**/httpx/**"
-            - "**/mcpx/**"
-            - "**/egress/**"
-          deny:
-            - pkg: github.com/Nyv3n/webmcp-kit/auth/handlers
-              desc: handlers and templates are outermost
-            - pkg: github.com/Nyv3n/webmcp-kit/templates
-              desc: handlers and templates are outermost
         kit-testkit-only-in-tests:
           list-mode: lax
           files:
