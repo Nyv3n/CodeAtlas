@@ -14,6 +14,7 @@
     errorText,
     toast,
   } from '@webmcp-kit/ui';
+  import { findMembers, notSignedInYet, pickable, type Candidate } from '../../atlas/members';
   import { api } from '../../lib/session';
 
   interface Person {
@@ -37,7 +38,7 @@
   // Change-owner dialog.
   let target = $state<Library | null>(null);
   let find = $state('');
-  let found = $state<Person[] | null>(null);
+  let found = $state<Candidate[] | null>(null);
   let picked = $state('');
   let findError = $state('');
   let formError = $state('');
@@ -92,8 +93,7 @@
     e?.preventDefault();
     findError = '';
     try {
-      const page = await api.get<{ items: Person[] }>(`/members?q=${encodeURIComponent(find.trim())}`);
-      found = page.items.filter((p) => p.id !== target?.owner.id);
+      found = (await findMembers(find.trim())).filter((p) => p.id !== target?.owner.id);
       picked = '';
     } catch (err) {
       findError = errorText(err);
@@ -102,7 +102,7 @@
 
   async function changeOwner() {
     const l = target;
-    const who = found?.find((p) => String(p.id) === picked);
+    const who = found?.filter(pickable).find((p) => String(p.id) === picked);
     if (!l) return;
     if (!who) {
       formError = 'Pick the new owner first.';
@@ -215,11 +215,15 @@
     {:else if found}
       <fieldset class="stack-sm">
         <legend>Members</legend>
-        {#each found as p (p.id)}
-          <label class="row">
-            <input class="check" type="radio" name="new-owner" value={String(p.id)} bind:group={picked} />{p.name}
-            <span class="muted">{p.email}</span>
-          </label>
+        {#each found as p (p.email)}
+          {#if pickable(p)}
+            <label class="row">
+              <input class="check" type="radio" name="new-owner" value={String(p.id)} bind:group={picked} />{p.name}
+              <span class="muted">{p.email}</span>
+            </label>
+          {:else}
+            <p class="row muted">{p.email}: {notSignedInYet}</p>
+          {/if}
         {/each}
       </fieldset>
     {/if}

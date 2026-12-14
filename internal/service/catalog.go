@@ -30,7 +30,7 @@ type CatalogStore interface {
 	Releases(ctx context.Context, library int64) ([]domain.Release, error)
 	Grants(ctx context.Context, library int64) ([]domain.Grant, error)
 	SourceLink(ctx context.Context, library int64) (*domain.SourceLinkInfo, error)
-	SearchMembers(ctx context.Context, q string, limit int) ([]domain.Person, error)
+	SearchMembers(ctx context.Context, q string, limit int) ([]domain.Candidate, error)
 	CreateLibrary(ctx context.Context, tx *sql.Tx, owner int64, name, language string, now int64) (int64, error)
 	RenameLibrary(ctx context.Context, tx *sql.Tx, id int64, name string) error
 	DeleteLibrary(ctx context.Context, tx *sql.Tx, id int64) error
@@ -503,18 +503,19 @@ func (c *Catalog) SetOwner(ctx context.Context, m domain.Member, id, owner int64
 	return err
 }
 
-// SearchMembers finds members by email or name, for granting and sharing (at least 2 characters).
-func (c *Catalog) SearchMembers(ctx context.Context, m domain.Member, q string) ([]domain.Person, error) {
+// SearchMembers finds members and allow-listed people not signed in yet by a case-insensitive substring of the email
+// or name, for granting and sharing (at least 2 characters).
+func (c *Catalog) SearchMembers(ctx context.Context, m domain.Member, q string) ([]domain.Candidate, error) {
 	q = strings.TrimSpace(q)
 	if len([]rune(q)) < 2 {
 		return nil, invalid("q", "query-length", q, "Search with at least 2 characters.", "for example ?q=bob")
 	}
 	if !m.Active() {
-		return []domain.Person{}, nil
+		return []domain.Candidate{}, nil
 	}
 	p, err := c.St.SearchMembers(ctx, q, 20)
 	if p == nil {
-		p = []domain.Person{}
+		p = []domain.Candidate{}
 	}
 	return p, err
 }

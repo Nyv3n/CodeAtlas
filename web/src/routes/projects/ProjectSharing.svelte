@@ -3,7 +3,8 @@
   // Sharing a project never grants access to its libraries.
   import { Button, Empty, Field, Status, confirmAction, toast } from '@webmcp-kit/ui';
   import { api } from '../../lib/session';
-  import { problemText, type Page, type Person, type Project } from './project';
+  import { findMembers, notSignedInYet, pickable, type Candidate } from '../../atlas/members';
+  import { problemText, type Person, type Project } from './project';
 
   let {
     project,
@@ -14,7 +15,7 @@
   const members = $derived(project.members ?? []);
 
   let q = $state('');
-  let found = $state<Person[] | null>(null);
+  let found = $state<Candidate[] | null>(null);
   let searchError = $state('');
   let searching = $state(false);
 
@@ -23,8 +24,7 @@
     searching = true;
     searchError = '';
     try {
-      const page = await api.get<Page<Person>>(`/members?q=${encodeURIComponent(q.trim())}`);
-      found = page.items.filter((m) => m.id !== project.owner.id);
+      found = (await findMembers(q.trim())).filter((m) => m.id !== project.owner.id);
     } catch (err) {
       searchError = problemText(err);
     } finally {
@@ -129,14 +129,21 @@
         <Empty>No member matches. Try another part of the name or email.</Empty>
       {:else}
         <ul class="list">
-          {#each found as m (m.id)}
+          {#each found as m (m.email)}
             {@const already = members.some((x) => x.id === m.id)}
             <li class="spread">
-              <span><strong>{m.name}</strong> <span class="muted">{m.email}</span></span>
-              {#if already}
+              <span>
+                {#if m.name}<strong>{m.name}</strong>{/if} <span class="muted">{m.email}</span>
+              </span>
+              {#if !pickable(m)}
+                <span class="muted">{notSignedInYet}</span>
+              {:else if already}
                 <span class="muted">already shared</span>
               {:else}
-                <Button icon="send" size="sm" aria-label="Share with {m.name}" onclick={() => share(m)}>Share</Button>
+                {@const who = m}
+                <Button icon="send" size="sm" aria-label="Share with {who.name}" onclick={() => share(who)}>
+                  Share
+                </Button>
               {/if}
             </li>
           {/each}

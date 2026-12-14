@@ -15,6 +15,15 @@ type Person struct {
 	Name  string `json:"name"`
 }
 
+// Candidate is a person a member search found: a member (with an account), or an allow-listed person who has not
+// signed in yet (ID nil, SignedIn false), who can be granted nothing until their first sign-in creates the account.
+type Candidate struct {
+	ID       *int64 `json:"id"`
+	Email    string `json:"email"`
+	Name     string `json:"name"`
+	SignedIn bool   `json:"signed_in"`
+}
+
 // LibraryInfo is a library with its owner and creation time.
 type LibraryInfo struct {
 	Library

@@ -3,7 +3,8 @@
   // confirmation; give a member access by searching members (at least two characters) and granting a level.
   import { Button, Dialog, Empty, Field, Skeleton, Status, Time, confirmAction, toast } from '@webmcp-kit/ui';
   import { api, session } from '../../lib/session';
-  import { iso, levelLabel, problemText, type Grant, type LibraryView, type Page, type Person } from './library';
+  import { findMembers, notSignedInYet, pickable, type Candidate, type Member } from '../../atlas/members';
+  import { iso, levelLabel, problemText, type Grant, type LibraryView, type Page } from './library';
 
   let { lib }: { lib: LibraryView } = $props();
 
@@ -54,7 +55,7 @@
   let granting = $state(false);
   let q = $state('');
   let level = $state('read');
-  let found = $state<Person[] | null>(null);
+  let found = $state<Candidate[] | null>(null);
   let searched = $state('');
   let searching = $state(false);
   let searchError = $state({ field: '', text: '' });
@@ -78,7 +79,7 @@
     }
     searching = true;
     try {
-      found = (await api.get<Page<Person>>(`/members?q=${encodeURIComponent(term)}`)).items;
+      found = await findMembers(term);
       searched = term;
     } catch (err) {
       searchError = { field: '', text: problemText(err) };
@@ -87,7 +88,7 @@
     }
   }
 
-  async function grant(p: Person) {
+  async function grant(p: Member) {
     grantBusy = p.id;
     searchError = { field: '', text: '' };
     try {
@@ -197,15 +198,19 @@
           <Empty>No member found for “{searched}”. Try part of the name or the email address.</Empty>
         {:else}
           <ul class="list" aria-label="Members found">
-            {#each found as p (p.id)}
+            {#each found as p (p.email)}
               <li class="spread">
                 <div>
-                  <strong>{p.name}</strong>
+                  {#if p.name}<strong>{p.name}</strong>{/if}
                   <div class="muted">{p.email}</div>
                 </div>
-                <Button icon="check" size="sm" disabled={grantBusy === p.id} onclick={() => grant(p)}>
-                  Grant <span class="sr-only">{p.name}</span>
-                </Button>
+                {#if pickable(p)}
+                  <Button icon="check" size="sm" disabled={grantBusy === p.id} onclick={() => grant(p)}>
+                    Grant <span class="sr-only">{p.name}</span>
+                  </Button>
+                {:else}
+                  <span class="muted">{notSignedInYet}</span>
+                {/if}
               </li>
             {/each}
           </ul>

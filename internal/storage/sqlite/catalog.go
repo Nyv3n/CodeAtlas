@@ -140,21 +140,27 @@ func (st *Store) SourceLink(ctx context.Context, library int64) (*domain.SourceL
 	return &l, nil
 }
 
-// SearchMembers finds active members whose email or name contains q (case-insensitive), by email.
-func (st *Store) SearchMembers(ctx context.Context, q string, limit int) ([]domain.Person, error) {
+// SearchMembers finds active members whose email or name contains q (case-insensitive), and allow-listed people
+// who have not signed in yet (no account) whose email contains q, by email.
+func (st *Store) SearchMembers(ctx context.Context, q string, limit int) ([]domain.Candidate, error) {
 	like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(q)) + "%"
 	rows, err := st.db.R.QueryContext(ctx, `SELECT a.id, a.email, a.name FROM account a WHERE `+activeMember+`
-        AND (lower(a.email) LIKE ? ESCAPE '\' OR lower(a.name) LIKE ? ESCAPE '\') ORDER BY a.email LIMIT ?`, like, like, limit)
+        AND (lower(a.email) LIKE ? ESCAPE '\' OR lower(a.name) LIKE ? ESCAPE '\')
+      UNION ALL
+      SELECT NULL, e.email, '' FROM allowlist_entry e
+       WHERE NOT EXISTS (SELECT 1 FROM account x WHERE x.email = e.email) AND lower(e.email) LIKE ? ESCAPE '\'
+      ORDER BY 2 LIMIT ?`, like, like, like, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []domain.Person
+	var out []domain.Candidate
 	for rows.Next() {
-		var p domain.Person
+		var p domain.Candidate
 		if err := rows.Scan(&p.ID, &p.Email, &p.Name); err != nil {
 			return nil, err
 		}
+		p.SignedIn = p.ID != nil
 		out = append(out, p)
 	}
 	return out, rows.Err()
