@@ -1,8 +1,9 @@
 <script lang="ts">
-  // Tab Manage (owner, administrators for global libraries): rename, the visibility (read-only here) and deleting the
-  // library after a confirmation that names what is lost.
+  // Tab Manage (owner, administrators for global libraries): rename, the visibility (administrators change it here,
+  // everyone else reads it) and deleting the library after a confirmation that names what is lost.
   import { Button, Dialog, Field, Status, confirmAction, href, toast } from '@webmcp-kit/ui';
-  import { api } from '../../lib/session';
+  import { toggleVisibility } from '../../atlas/visibility';
+  import { api, session } from '../../lib/session';
   import { formError, plural, problemText, type LibraryView } from './library';
 
   let { lib, reload }: { lib: LibraryView; reload: () => Promise<void> } = $props();
@@ -67,14 +68,26 @@
 </section>
 
 <section class="stack" aria-labelledby="{uid}-visibility">
-  <h2 id="{uid}-visibility">Visibility</h2>
+  <div class="section-head">
+    <h2 id="{uid}-visibility">Visibility</h2>
+    {#if session.account?.admin}
+      <Button
+        icon={lib.visibility === 'global' ? 'lock' : 'users'}
+        onclick={async () => {
+          if (await toggleVisibility(lib)) await reload();
+        }}
+      >
+        {lib.visibility === 'global' ? 'Make private' : 'Make global'}
+      </Button>
+    {/if}
+  </div>
   <p>
     {#if lib.visibility === 'global'}
       This library is <strong>global</strong>: every member can read it.
     {:else}
       This library is <strong>private</strong>: only the owner and the members on the Access tab can read it.
     {/if}
-    Only an administrator changes the visibility.
+    {#if !session.account?.admin}Only an administrator changes the visibility.{/if}
   </p>
 </section>
 

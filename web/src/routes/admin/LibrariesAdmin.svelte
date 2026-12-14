@@ -10,11 +10,11 @@
     Skeleton,
     Status,
     Time,
-    confirmAction,
     errorText,
     toast,
   } from '@webmcp-kit/ui';
   import { findMembers, notSignedInYet, pickable, type Candidate } from '../../atlas/members';
+  import { toggleVisibility } from '../../atlas/visibility';
   import { api } from '../../lib/session';
 
   interface Person {
@@ -57,27 +57,7 @@
   void load();
 
   async function setVisibility(l: Library) {
-    const to = l.visibility === 'global' ? 'private' : 'global';
-    const ok = await confirmAction({
-      title: to === 'global' ? 'Make library global' : 'Make library private',
-      question: `Make {} ${to}?`,
-      object: l.name,
-      consequence:
-        to === 'global'
-          ? 'Every member can then read it and add it to their projects.'
-          : 'Members without a grant lose read access, and their projects stop finding it.',
-      severity: 'warning',
-      confirm: to === 'global' ? 'Make global' : 'Make private',
-      icon: to === 'global' ? 'users' : 'lock',
-    });
-    if (!ok) return;
-    try {
-      await api.post(`/admin/libraries/${l.id}/visibility`, { visibility: to });
-      toast(`${l.name} is now ${to}.`);
-      await load();
-    } catch (e) {
-      toast(errorText(e), 'error');
-    }
+    if (await toggleVisibility(l)) await load();
   }
 
   function openOwner(l: Library) {
