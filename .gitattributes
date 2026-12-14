@@ -7,5 +7,3 @@
 *.ico binary
 *.zip binary
 *.jar binary
-# the hook scripts are served as they are stored: sh needs LF, PowerShell accepts it
-internal/transport/web/hook/* text eol=lf
