@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -17,7 +16,7 @@ import (
 var ErrNotFound = domain.ErrNotFound
 
 // ErrUnknownLibrary means a requested library is not in the caller's scope, whether it exists or not.
-var ErrUnknownLibrary = errors.New("unknown library")
+var ErrUnknownLibrary = domain.ErrUnknownLibrary
 
 // Store is CodeAtlas's data access. Every retrieval takes a Scope, which only this package constructs.
 type Store struct{ db *sqlitex.DB }
@@ -25,13 +24,8 @@ type Store struct{ db *sqlitex.DB }
 // NewStore returns the store over db.
 func NewStore(db *sqlitex.DB) *Store { return &Store{db: db} }
 
-// ScopeEntry is one library a scope permits, under the alias the caller uses for it.
-type ScopeEntry struct {
-	Alias     string
-	LibraryID int64
-	Language  string
-	Version   string // pinned or requested version; "" for the newest ready release
-}
+// ScopeEntry is one library a scope permits.
+type ScopeEntry = domain.ScopeEntry
 
 // Scope is the effective scope of one request: the project's libraries the member may read, plus the member's own
 // working copy, optionally narrowed by the request. The zero Scope permits nothing.
@@ -68,27 +62,9 @@ func (s Scope) LibraryIDs() []int64 {
 // Narrow restricts the scope to the named aliases ("alias" or "alias@version"); no names keeps it. A name outside
 // the scope fails with ErrUnknownLibrary and the same message as a name that exists nowhere.
 func (s Scope) Narrow(names []string) (Scope, error) {
-	if len(names) == 0 {
-		return s, nil
-	}
-	picked := make([]ScopeEntry, 0, len(names))
-	for _, spec := range names {
-		alias, ver, _ := strings.Cut(strings.TrimSpace(spec), "@")
-		i := -1
-		for j, e := range s.entries {
-			if e.Alias == alias {
-				i = j
-				break
-			}
-		}
-		if i < 0 {
-			return Scope{}, fmt.Errorf("%w '%s'", ErrUnknownLibrary, alias)
-		}
-		e := s.entries[i]
-		if ver != "" {
-			e.Version = ver
-		}
-		picked = append(picked, e)
+	picked, err := domain.NarrowEntries(s.entries, names)
+	if err != nil {
+		return Scope{}, err
 	}
 	n := s
 	n.entries = picked
