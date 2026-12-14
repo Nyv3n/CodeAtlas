@@ -13,3 +13,5 @@ bin/
 .cache/
 .data/
 deploy/
+secrets/
+.setup-state.json
