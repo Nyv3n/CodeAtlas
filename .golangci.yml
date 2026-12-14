@@ -37,8 +37,12 @@ linters:
             - "!**/testkit/**"
             - "!**/cmd/designcheck/**"
           deny:
-            - pkg: github.com/Nyv3n/webmcp-kit/testkit
-              desc: testkit is imported only by tests (and the design checker CLI)
+            - pkg: github.com/Nyv3n/webmcp-kit/testkit/conformance
+              desc: the conformance suite is imported only by tests
+            - pkg: github.com/Nyv3n/webmcp-kit/testkit/design
+              desc: the design checker is imported only by tests (and the designcheck CLI)
+            # testkit/devidptest is allowed in test helpers, demos and development tools; its build tag keeps
+            # it out of production builds (-tags webmcpkit_production).
         # kit:end
         # app:begin
         # CodeAtlas layering: dependencies point inward (domain <- storage, cores <- service <- transport).
