@@ -37,7 +37,9 @@ func Migrations() fs.FS {
 	return m
 }
 
-func options() sqlitex.Options { return sqlitex.Options{AppID: AppID, Migrations: Migrations()} }
+func options() sqlitex.Options {
+	return sqlitex.Options{AppID: AppID, Migrations: Migrations(), ReadConns: readConns()}
+}
 
 // Open opens the database, creating it on an empty volume or applying pending forward steps; it refuses a foreign
 // database (sqlitex.ErrForeign) or a newer one (sqlitex.ErrNewer) and changes nothing then.
