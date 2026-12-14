@@ -25,19 +25,20 @@ The script reads the token from the environment variable CODEATLAS_INDEX_TOKEN.
   script obtains one with the sign-in link flow:
   1. POST ` +
 		base +
-		`/device/authorize  (form field ` + "`" + `library=<name>` + "`" + `, optional)
+		`/oauth/device/authorize  (form fields ` + "`" + `client_id=codeatlas-script` + "`" + `, ` + "`" + `library=<name>` + "`" + ` optional)
      -> {"device_code", "user_code", "verification_uri_complete", "interval", "expires_in"}
   2. Print ` + "`" + `verification_uri_complete` + "`" + ` and ask the user to open it and approve.
   3. Poll POST ` +
 		base +
-		`/device/token (form field ` + "`" + `device_code=...` + "`" + `) every ` + "`" + `interval` + "`" + ` seconds:
+		`/oauth/token (form fields ` + "`" + `grant_type=urn:ietf:params:oauth:grant-type:device_code` + "`" + `,
+     ` + "`" + `client_id=codeatlas-script` + "`" + `, ` + "`" + `device_code=...` + "`" + `) every ` + "`" + `interval` + "`" + ` seconds:
      HTTP 400 with {"error": "authorization_pending"} -> keep polling; "access_denied" / "expired_token" -> stop;
      HTTP 200 -> {"access_token", "expires_in"}. Keep the token in memory only.
 
 ## Interface (send ` + "`" + `Authorization: Bearer <token>` + "`" + `)
 Base: ` +
 		base +
-		`/index/v1
+		`/api/v1/index
 - GET  /libraries                                   -> libraries this token may index
 - POST /libraries/{name}/releases/{version}/archive   body: a .zip or .tar.gz of the source tree
        (Content-Type application/zip or application/gzip; optional ?language_version=17) -> 202 {"job": id}
@@ -70,7 +71,7 @@ The library must exist (created on the website) and the user must own it or have
 import io, json, os, sys, time, urllib.request, zipfile
 BASE = "` +
 		base +
-		`/index/v1"
+		`/api/v1/index"
 TOKEN = os.environ.get("CODEATLAS_INDEX_TOKEN") or sys.exit("set CODEATLAS_INDEX_TOKEN (see ` +
 		base +
 		`/#/tokens)")

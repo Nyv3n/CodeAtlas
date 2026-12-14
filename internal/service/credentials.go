@@ -261,3 +261,96 @@ func (c *Credentials) IndexableLibraries(ctx context.Context, m domain.Member, c
 	}
 	return out, nil
 }
+
+var (
+	errScriptLibrary = &httpx.Error{Code: "not-found", Detail: "No library of this name may be indexed with this token.",
+		Suggestion: "list the libraries it may index with GET /api/v1/index/libraries"}
+	errAmbiguousLibrary = &httpx.Error{Code: "conflict", Rule: "library-name-ambiguous",
+		Detail: "Several libraries you may index have this name.", Suggestion: "use a token bound to one library"}
+	errDeviceLibrary = &httpx.Error{Code: "forbidden", Rule: "library-maintain",
+		Detail: "You may not index a library of this name.", Suggestion: "approve without a library, or ask its owner for the maintain right"}
+)
+
+// libraryToIndex resolves a library name among those cr may index for m, m's own first.
+func (c *Credentials) libraryToIndex(ctx context.Context, m domain.Member, cr domain.Credential, name string) (LibraryView, error) {
+	libs, err := c.IndexableLibraries(ctx, m, cr)
+	if err != nil {
+		return LibraryView{}, err
+	}
+	var hits []LibraryView
+	for _, l := range libs {
+		if l.Name == name {
+			if l.Owner.ID == m.ID {
+				return l, nil
+			}
+			hits = append(hits, l)
+		}
+	}
+	switch len(hits) {
+	case 0:
+		return LibraryView{}, errScriptLibrary
+	case 1:
+		return hits[0], nil
+	}
+	return LibraryView{}, errAmbiguousLibrary
+}
+
+// DeviceLibrary is the library a script's sign-in request names: what the approver entered, else the script's hint.
+func DeviceLibrary(hints, form map[string]any) string {
+	if s, ok := form["library"].(string); ok && strings.TrimSpace(s) != "" {
+		return strings.TrimSpace(s)
+	}
+	s, _ := hints["library"].(string)
+	return strings.TrimSpace(s)
+}
+
+// ApproveDevice lets a person approve a script's sign-in only for a library they maintain (or for none: then the
+// token indexes whatever they maintain).
+func (c *Credentials) ApproveDevice(ctx context.Context, account int64, library string) error {
+	m, err := c.Member(ctx, account)
+	if err != nil {
+		return err
+	}
+	if library == "" {
+		return nil
+	}
+	if _, err := c.libraryToIndex(ctx, m, domain.Credential{}, library); err != nil {
+		return errDeviceLibrary
+	}
+	return nil
+}
+
+// IssueDevice mints the indexing token of an approved script sign-in inside the kit's transaction; rights are read
+// again, so a library the approver no longer maintains is refused.
+func (c *Credentials) IssueDevice(ctx context.Context, tx *sql.Tx, account int64, library, lbl string) (string, time.Duration, error) {
+	m, err := c.Member(ctx, account)
+	if err != nil {
+		return "", 0, err
+	}
+	cr := domain.Credential{Kind: domain.CredentialIndexing, Via: "device"}
+	if library != "" {
+		li, err := c.libraryToIndex(ctx, m, domain.Credential{}, library)
+		if err != nil {
+			return "", 0, errDeviceLibrary
+		}
+		cr.LibraryID, cr.Library = &li.ID, &li.Name
+	}
+	if cr.Label, err = label(lbl); err != nil {
+		return "", 0, err
+	}
+	if cr.Label == "" {
+		cr.Label = "script sign-in"
+	}
+	n, _ := days(domain.CredentialIndexing, nil)
+	plain, hash, err := c.Tokens.New(KindIndexing)
+	if err != nil {
+		return "", 0, err
+	}
+	now := c.Now()
+	ttl := time.Duration(n) * 24 * time.Hour
+	cr.AccountID, cr.Hint, cr.CreatedAt, cr.ExpiresAt = m.ID, token.Hint(plain), now.UnixMilli(), now.Add(ttl).UnixMilli()
+	if _, err := c.St.CreateCredential(ctx, tx, cr, hash); err != nil {
+		return "", 0, err
+	}
+	return plain, ttl, nil
+}

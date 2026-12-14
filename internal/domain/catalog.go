@@ -120,3 +120,33 @@ type Note struct {
 	Kind            string
 	CreatedAt       int64
 }
+
+// Job is bulk indexing work (an archive, a fetch from a Git host) that runs apart from lookups.
+type Job struct {
+	ID         int64          `json:"id"`
+	Kind       string         `json:"kind"` // index, git_fetch
+	LibraryID  *int64         `json:"library_id"`
+	Version    string         `json:"version"`
+	Status     string         `json:"status"` // queued, running, done, failed
+	Progress   string         `json:"progress"`
+	Counts     map[string]any `json:"counts"`
+	Error      *string        `json:"error"`
+	Spec       map[string]any `json:"-"`
+	CreatedBy  *int64         `json:"created_by"`
+	CreatedAt  int64          `json:"created_at"`
+	FinishedAt *int64         `json:"finished_at"`
+}
+
+// Refusals when a job is submitted.
+var (
+	ErrReleaseBusy = errors.New("this release is already being indexed")
+	ErrJobsFull    = errors.New("too many indexing jobs are waiting: try again in a moment")
+)
+
+// Job states.
+const (
+	JobQueued  = "queued"
+	JobRunning = "running"
+	JobDone    = "done"
+	JobFailed  = "failed"
+)

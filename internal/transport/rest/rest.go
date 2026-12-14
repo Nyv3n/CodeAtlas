@@ -55,9 +55,22 @@ func pathID(r *http.Request, name string, notFound error) (int64, error) {
 	return id, nil
 }
 
-// handle adapts a handler that returns an error to http.HandlerFunc, writing the error as a problem.
+// JSONLimit caps a JSON body in a handler (the chain's kit default, 256 KiB, applies first except where BodyLimits
+// raises it); routes that take archives, file batches or code set their own.
+const JSONLimit = 1 << 20
+
+// handle adapts a handler that returns an error to http.HandlerFunc, writing the error as a problem; its body is
+// capped at JSONLimit.
 func handle(f func(w http.ResponseWriter, r *http.Request) error) http.HandlerFunc {
+	return handleLimit(JSONLimit, f)
+}
+
+// handleLimit is handle with its own body limit (0: only the chain's limit for the path).
+func handleLimit(limit int64, f func(w http.ResponseWriter, r *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if limit > 0 && r.Body != nil && r.Body != http.NoBody {
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+		}
 		if err := f(w, r); err != nil {
 			httpx.WriteProblem(w, r, err)
 		}

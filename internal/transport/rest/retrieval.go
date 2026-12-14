@@ -31,7 +31,7 @@ func (h Retrieval) Register(mux *http.ServeMux) {
 	httpx.HandleFunc(mux, "GET /api/v1/entry", handle(h.entry))
 	httpx.HandleFunc(mux, "GET /api/v1/file", handle(h.file))
 	httpx.HandleFunc(mux, "POST /api/v1/search", handle(h.search))
-	httpx.HandleFunc(mux, "POST /api/v1/check", handle(h.check))
+	httpx.HandleFunc(mux, "POST /api/v1/check", handleLimit(0, h.check)) // capped by the chain at a file's size
 	httpx.HandleFunc(mux, "GET /api/v1/diff", handle(h.diff))
 	httpx.HandleFunc(mux, "GET /api/v1/history", handle(h.history))
 	httpx.HandleFunc(mux, "GET /api/v1/notes", handle(h.notes))

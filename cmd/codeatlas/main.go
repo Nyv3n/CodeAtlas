@@ -197,7 +197,7 @@ func serve(logw io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = a.DB.Close() }()
+	defer func() { _ = a.Close() }()
 	if model != nil {
 		a.Log.Error("the embedding model is unusable; the service is not ready", "error", model)
 	}

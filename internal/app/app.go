@@ -88,14 +88,23 @@ type App struct {
 	Allow   *allowlist.Service
 	Audit   *audit.Log
 	Log     *slog.Logger
+	Jobs    *service.Jobs
 	now     func() time.Time
+}
+
+// Close stops the indexing workers and closes the database.
+func (a *App) Close() error {
+	if a.Jobs != nil {
+		a.Jobs.Close()
+	}
+	return a.DB.Close()
 }
 
 // Public are CodeAtlas's own routes that answer without credentials, on top of the kit's fixed list (which has the
 // shell and the kit's files): the shell's built assets (no data).
 var Public = []httpx.Route{{Method: "GET", Pattern: "/assets/"}}
 
-// Build wires the service. The caller closes App.DB.
+// Build wires the service and starts its indexing workers. The caller calls App.Close.
 func Build(ctx context.Context, c settings.Config, o Options) (*App, error) {
 	if o.Log == nil {
 		o.Log = io.Discard
@@ -137,8 +146,11 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 		return err
 	}
 	atlas := sqlite.NewStore(a.DB)
+	catalog := &service.Catalog{St: atlas, Audit: a.Audit, Now: o.Now}
+	creds := &service.Credentials{Projects: &service.Projects{Catalog: catalog, St: atlas}, Tokens: a.Tokens, PublicURL: base}
 	oauth, err := oauthas.New(st.OAuth, oauthas.Options{Issuer: base, ResourceFor: atlasmcp.ResourceFor,
-		Scopes: []string{atlasmcp.Scope}, Tokens: a.Tokens, Box: box, Audit: a.Audit, Now: o.Now})
+		Scopes: []string{atlasmcp.Scope}, StaticClients: []oauthas.StaticClient{ScriptClient},
+		Device: deviceOptions(creds), Tokens: a.Tokens, Box: box, Audit: a.Audit, Now: o.Now})
 	if err != nil {
 		return err
 	}
@@ -171,11 +183,17 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	httpx.Handle(mux, "/api/v1/allowlist/", al)
 	httpx.Handle(mux, "/api/v1/accounts/", al)
 	httpx.Handle(mux, "GET /api/v1/audit", audit.Handler(a.Audit))
-	catalog := &service.Catalog{St: atlas, Audit: a.Audit, Now: o.Now}
 	rest.Libraries{C: catalog}.Register(mux)
-	creds := &service.Credentials{Projects: &service.Projects{Catalog: catalog, St: atlas}, Tokens: a.Tokens, PublicURL: base}
 	rest.Projects{C: creds}.Register(mux)
-	rest.Index{C: creds}.Register(mux)
+	ix := index.DB{Tx: a.DB, R: a.DB.R}
+	a.Jobs = &service.Jobs{St: atlas, Index: ix, Emb: o.Embedder, Limits: c.Limits, Dir: filepath.Join(k.DataDir, "jobs"),
+		Log: a.Log, Now: o.Now}
+	if err := a.Jobs.Start(context.Background(), c.IndexJobs); err != nil {
+		return err
+	}
+	indexing := &service.Indexing{Cred: creds, Jobs: a.Jobs, Index: ix, Emb: o.Embedder, Now: o.Now}
+	rest.Index{C: creds, Ix: indexing, Limits: c.Limits}.Register(mux)
+	rest.Uploads{C: creds, Ix: indexing}.Register(mux)
 	rest.RegisterFallback(mux)
 	oauth.Routes(mux)
 	oauth.API(mux, handlers.OAuthCaller)
@@ -197,7 +215,7 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 
 	a.Handler = httpx.Chain(httpx.Options{
 		Log: a.Log, PublicURL: k.PublicURL, Hosted: k.Hosted, TrustedProxies: k.TrustedProxies,
-		Limits: httpx.Limits{PerRoute: map[string]int64{"/p/": 4 << 20}},
+		Limits: httpx.Limits{PerRoute: bodyLimits(c.Limits)},
 		Rate:   httpx.RateOptions{PerSecond: k.RateLimit, Burst: k.RateBurst, StrictPerMinute: k.RateStrict},
 		Auth: handlers.NewAuthenticator(handlers.AuthOptions{Sessions: sessions, Allow: a.Allow, Tokens: a.Tokens,
 			BreakGlass: bg, OAuth: oauth, Audit: a.Audit,
