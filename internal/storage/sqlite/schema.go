@@ -5,7 +5,6 @@ package sqlite
 import (
 	"context"
 	"embed"
-	"fmt"
 	"io/fs"
 	"testing/fstest"
 
@@ -41,23 +40,8 @@ func Migrations() fs.FS {
 func options() sqlitex.Options { return sqlitex.Options{AppID: AppID, Migrations: Migrations()} }
 
 // Open opens the database, creating it on an empty volume or applying pending forward steps; it refuses a foreign
-// database (sqlitex.ErrForeign) or a newer one (sqlitex.ErrNewer) and changes nothing then. The state is checked
-// read-only first: opening for writing switches the file to WAL before the kit can tell whose it is.
-func Open(ctx context.Context, path string) (*sqlitex.DB, error) {
-	st, err := Check(ctx, path)
-	if err != nil {
-		return nil, fmt.Errorf("database %s: %w", path, err)
-	}
-	switch st {
-	case sqlitex.StateForeign:
-		return nil, fmt.Errorf("%w: %s was not created by CodeAtlas (for example a Python-era database); start on an "+
-			"empty data directory, it is left unchanged", sqlitex.ErrForeign, path)
-	case sqlitex.StateNewer:
-		return nil, fmt.Errorf("%w: %s was written by a newer CodeAtlas; run that version or restore a backup, it is "+
-			"left unchanged", sqlitex.ErrNewer, path)
-	}
-	return sqlitex.Open(ctx, path, options())
-}
+// database (sqlitex.ErrForeign) or a newer one (sqlitex.ErrNewer) and changes nothing then.
+func Open(ctx context.Context, path string) (*sqlitex.DB, error) { return sqlitex.Open(ctx, path, options()) }
 
 // Check reports the database's state (empty, current, older, foreign, newer) without changing it.
 func Check(ctx context.Context, path string) (sqlitex.State, error) {
