@@ -41,7 +41,9 @@ func options() sqlitex.Options { return sqlitex.Options{AppID: AppID, Migrations
 
 // Open opens the database, creating it on an empty volume or applying pending forward steps; it refuses a foreign
 // database (sqlitex.ErrForeign) or a newer one (sqlitex.ErrNewer) and changes nothing then.
-func Open(ctx context.Context, path string) (*sqlitex.DB, error) { return sqlitex.Open(ctx, path, options()) }
+func Open(ctx context.Context, path string) (*sqlitex.DB, error) {
+	return sqlitex.Open(ctx, path, options())
+}
 
 // Check reports the database's state (empty, current, older, foreign, newer) without changing it.
 func Check(ctx context.Context, path string) (sqlitex.State, error) {
