@@ -72,6 +72,17 @@ in `go.sum` at the versions of its `MANIFEST.md`.
 |---|---|---|---|
 | webmcp-kit | v0.3.1 | 1f3c702f67562fe101d48c763d93765a3b46debd | shared foundation |
 
+### 5.0 Web packages taken over from the kit
+
+The web package `web/` pins these kit-approved packages itself (exact versions in `web/package.json`, integrity in
+`pnpm-lock.yaml`, fetched from registry.npmjs.org), because the kit's `fmt` and `all` targets run them from the app's
+web package. Vetting is the kit's (its `MANIFEST.md`, 2026-12-13); adopted here 2026-12-14 with the owner's approval.
+
+| Package | Version | Integrity | Why |
+|---|---|---|---|
+| prettier | 3.10.2 | `sha512-VQGIFOC0JNYLvfT57+Tre9wvgpc1Njx0JcnTDwRD6IFQGPTfPMghvi2A7gSwa/I0emKTK4KpBIN4mWYHyCDNDQ==` | web formatter for the kit's `fmt`; MIT; the advisories GHSA-4cm8-f57v-mqm6 and GHSA-9hxv-gfx2-vh6m do not affect 3.10.2 |
+| prettier-plugin-svelte | 4.2.0 | `sha512-VgUFSR6+7/KLloVSIgKMwY/9OFxaixY/xsOBUCP95ZKaxSa6JBtLKzq6L1L/Tw6Jc1C7K+op7D1Yu5qD+YdPHA==` | Svelte 5 support for Prettier; maintained by the Svelte core team; MIT |
+
 ### 5.1 Go modules
 
 | Module | Version | `go.sum` hash (module zip / go.mod) | Source | Licence | Why |
