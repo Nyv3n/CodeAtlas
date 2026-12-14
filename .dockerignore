@@ -1,0 +1,13 @@
+# The image build gets Go modules, the pnpm executable and the pnpm store through named build contexts.
+.git
+.cache
+bin
+node_modules
+**/node_modules
+web/dist
+.data
+.env
+.env.*
+secrets
+deploy
+.setup-state.json
