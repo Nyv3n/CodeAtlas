@@ -83,7 +83,10 @@ func (s *Server) newServer(r *http.Request, principal any) *sdk.Server {
 			}
 		}
 	}
-	srv := sdk.NewServer(&sdk.Implementation{Name: "codeatlas"}, &sdk.ServerOptions{Instructions: instructions})
+	srv := sdk.NewServer(&sdk.Implementation{Name: "codeatlas"}, &sdk.ServerOptions{Instructions: instructions,
+		Capabilities: &sdk.ServerCapabilities{}, // tools and prompts only; no logging
+		// every answer depends on who asks: shared caches must not keep it
+		SetCacheable: func(_ context.Context, _ sdk.Request, c *sdk.Cacheable) { c.CacheScope = "private" }})
 	tools := ss.tools()
 	for _, d := range toolDefs {
 		t := &sdk.Tool{Name: d.name, Description: d.description, InputSchema: json.RawMessage(d.input)}
