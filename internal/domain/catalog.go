@@ -89,3 +89,33 @@ type Credential struct {
 	LastUsedAt *int64  `json:"last_used_at"`
 	RevokedAt  *int64  `json:"revoked_at"`
 }
+
+// Request is one logged lookup in a member's request history.
+type Request struct {
+	ID             int64
+	At             int64
+	AccountID      int64
+	ProjectID      *int64
+	Channel, Tool  string
+	Query          string
+	Args           string // JSON object
+	Scope          string // JSON: the libraries the request named, or null
+	Verdict        *string
+	BestSimilarity *float64
+	NResults       int
+	Results        string // JSON: compact top results
+	Ms             float64
+	Error          *string
+}
+
+// Note is a hint a member attached to an entry name: stored apart from extracted facts, under its author.
+type Note struct {
+	ID              int64
+	LibraryID       int64
+	FQN, Versions   string
+	Text, Author    string
+	AuthorAccountID *int64
+	ProjectID       *int64
+	Kind            string
+	CreatedAt       int64
+}
