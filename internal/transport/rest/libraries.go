@@ -2,6 +2,7 @@ package rest
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/Nyv3n/webmcp-kit/httpx"
 
@@ -29,6 +30,7 @@ func (h Libraries) Register(mux *http.ServeMux) {
 	httpx.HandleFunc(mux, "DELETE /api/v1/libraries/{id}/grants/{member}", handle(h.removeGrant))
 	httpx.HandleFunc(mux, "GET /api/v1/members", handle(h.members))
 	httpx.HandleFunc(mux, "GET /api/v1/admin/libraries", handle(h.adminList))
+	httpx.HandleFunc(mux, "GET /api/v1/admin/usage", handle(h.usage))
 	httpx.HandleFunc(mux, "POST /api/v1/admin/libraries/{id}/visibility", handle(h.visibility))
 	httpx.HandleFunc(mux, "POST /api/v1/admin/libraries/{id}/owner", handle(h.owner))
 }
@@ -301,5 +303,19 @@ func (h Libraries) owner(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]int64{"owner": in.Member})
+	return nil
+}
+
+func (h Libraries) usage(w http.ResponseWriter, r *http.Request) error {
+	m, err := caller(h.C, r)
+	if err != nil {
+		return err
+	}
+	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+	u, err := h.C.Usage(r.Context(), m, days)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, u)
 	return nil
 }

@@ -45,6 +45,7 @@ var routeDocs = map[string]routeDoc{
 	"GET /api/v1/audit":                                              {"Audit entries, newest first (cursor, filters)", accessAdmin},
 	"GET /api/v1/members":                                            {"Members by name or email (?q=), to grant or share with", accessSignedIn},
 	"GET /api/v1/admin/libraries":                                    {"Every library with owner and visibility", accessAdmin},
+	"GET /api/v1/admin/usage":                                        {"Request counts per member and per tool for the last days (?days=1..90, default 7); no request content", accessAdmin},
 	"POST /api/v1/admin/libraries/{id}/visibility":                   {"Make a library private or global", accessAdmin},
 	"POST /api/v1/admin/libraries/{id}/owner":                        {"Hand a library to another member", accessAdmin},
 	"GET /api/v1/libraries":                                          {"Libraries you may read", accessSignedIn},

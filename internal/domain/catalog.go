@@ -169,3 +169,40 @@ type SourceLink struct {
 	TokenSealed []byte // nil when the person who entered it lost access
 	State       string
 }
+
+// Usage is an administrator's view of request counts: per member and per tool and channel, never request content.
+type Usage struct {
+	Days    int           `json:"days"`
+	Totals  UsageTotals   `json:"totals"`
+	Members []MemberUsage `json:"members"`
+	Tools   []ToolUsage   `json:"tools"`
+}
+
+// UsageTotals are the catalog's sizes.
+type UsageTotals struct {
+	Members   int64 `json:"members"`
+	Libraries int64 `json:"libraries"`
+	Releases  int64 `json:"releases"`
+	Entries   int64 `json:"entries"`
+	Projects  int64 `json:"projects"`
+}
+
+// MemberUsage counts one member's requests.
+type MemberUsage struct {
+	Email          string  `json:"email"`
+	Requests       int64   `json:"requests"`
+	Errors         int64   `json:"errors"`
+	Searches       int64   `json:"searches"`
+	NothingSimilar int64   `json:"nothing_similar"`
+	AvgMS          float64 `json:"avg_ms"`
+	LastAt         int64   `json:"last_at"`
+}
+
+// ToolUsage counts the requests of one tool on one channel.
+type ToolUsage struct {
+	Tool     string  `json:"tool"`
+	Channel  string  `json:"channel"`
+	Requests int64   `json:"requests"`
+	AvgMS    float64 `json:"avg_ms"`
+	MaxMS    float64 `json:"max_ms"`
+}

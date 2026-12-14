@@ -20,6 +20,7 @@ import (
 
 // CatalogStore is the storage the catalog needs.
 type CatalogStore interface {
+	Usage(ctx context.Context, since int64) (domain.Usage, error)
 	Member(ctx context.Context, account int64) (domain.Member, error)
 	InTx(ctx context.Context, f func(*sql.Tx) error) error
 	Library(ctx context.Context, id int64) (domain.LibraryInfo, error)
@@ -516,4 +517,19 @@ func (c *Catalog) SearchMembers(ctx context.Context, m domain.Member, q string) 
 		p = []domain.Person{}
 	}
 	return p, err
+}
+
+// Usage counts requests of the last days (1 to 90, default 7) per member and per tool, for administrators. It holds
+// no request text, arguments or results: those belong to each member's own history.
+func (c *Catalog) Usage(ctx context.Context, m domain.Member, days int) (domain.Usage, error) {
+	if !m.IsAdmin() {
+		return domain.Usage{}, errAdminOnly
+	}
+	if days <= 0 {
+		days = 7
+	}
+	days = min(days, 90)
+	u, err := c.St.Usage(ctx, c.now()-int64(days)*86_400_000)
+	u.Days = days
+	return u, err
 }
