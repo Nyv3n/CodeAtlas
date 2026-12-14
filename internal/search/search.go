@@ -19,8 +19,9 @@ import (
 // 0.80 → 0.86).
 var RankerWeights = map[string]float64{"sketch": 3, "semantic": 3}
 
-// SignatureScanMax is the number of in-scope entries up to which the signature ranker scores every callable.
-const SignatureScanMax = 50_000
+// SignatureScanMax is the number of in-scope entries up to which the signature ranker scores every callable; above
+// it, only the other rankers' candidates (D-033). A variable so tests can lower it.
+var SignatureScanMax = 50_000
 
 // DeprecatedFactor lowers deprecated entries a little, so a live alternative wins a close call, but no more: a
 // wholly deprecated subsystem is still the answer when nothing replaces it.
