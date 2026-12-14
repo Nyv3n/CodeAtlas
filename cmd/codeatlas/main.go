@@ -3,6 +3,8 @@
 //	codeatlas serve          start the service
 //	codeatlas check-config   validate the settings, model and runtime hashes, the data directory and the database
 //	codeatlas healthcheck    loopback liveness probe for the container HEALTHCHECK
+//	codeatlas backup <file>  write a consistent, integrity-checked copy of the whole state (the file must not exist)
+//	codeatlas restore <file> copy a backup into an empty data directory
 package main
 
 import (
@@ -33,18 +35,26 @@ const usage = `usage: codeatlas <command>
 commands:
   serve          start the service
   check-config   validate the settings, model and runtime hashes, the data directory and the database; exit 0/1
-  healthcheck    loopback liveness probe for the container HEALTHCHECK`
+  healthcheck    loopback liveness probe for the container HEALTHCHECK
+  backup <file>  write a consistent, integrity-checked copy of the whole state; works while the service runs
+  restore <file> copy a backup into an empty data directory (a new volume), then start the service`
 
 func main() {
-	if len(os.Args) != 2 {
+	if len(os.Args) < 2 {
 		_, _ = fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
-	os.Exit(run(os.Args[1], os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1], os.Args[2:], os.Stdout, os.Stderr))
 }
 
-func run(cmd string, stdout, stderr io.Writer) int {
+func run(cmd string, args []string, stdout, stderr io.Writer) int {
+	if (cmd == "backup" || cmd == "restore") != (len(args) == 1) {
+		_, _ = fmt.Fprintln(stderr, usage)
+		return 2
+	}
 	switch cmd {
+	case "backup", "restore":
+		return operate(cmd, args[0], stderr)
 	case "serve":
 		if err := serve(stderr); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
@@ -219,4 +229,25 @@ func serve(logw io.Writer) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdown)
+}
+
+// operate runs backup or restore against the configured data directory.
+func operate(cmd, file string, stderr io.Writer) int {
+	c, err := load()
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	ctx := context.Background()
+	if cmd == "backup" {
+		err = app.Backup(ctx, c, file)
+	} else {
+		err = app.Restore(ctx, c, file)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	_, _ = fmt.Fprintf(stderr, "%s done: %s\n", cmd, file)
+	return 0
 }
