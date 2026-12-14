@@ -61,6 +61,13 @@
   const returnTo = $derived(`/${hash}`);
   const Page = $derived(pages[route.name]);
 
+  // AppShell titles signed-in pages from their h1; the sign-in card is outside the shell, and a page still
+  // loading the session keeps the product name.
+  $effect(() => {
+    if (!session.loaded) document.title = productName;
+    else if (!account) document.title = `Sign in · ${productName}`;
+  });
+
   void start();
 </script>
 
