@@ -2,11 +2,6 @@
 .env.*
 !.env.example
 data/
-__pycache__/
-.pytest_cache/
-*.pyc
-docker/secrets/
-docker/.setup-state
 node_modules/
 web/dist/
 bin/

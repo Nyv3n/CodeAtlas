@@ -1,7 +1,0 @@
-# The Python-era image (docker/Dockerfile) builds from the repository root; only what it needs gets in. BuildKit
-# uses this file for that Dockerfile only; the root .dockerignore serves the kit-rendered Go image.
-*
-!atlas/
-!requirements/runtime.lock
-**/__pycache__/
-**/*.pyc
