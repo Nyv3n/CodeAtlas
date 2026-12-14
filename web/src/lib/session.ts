@@ -4,7 +4,6 @@ import { createClient } from '@webmcp-kit/ui/lib/api';
 import { clearSession, loadSession, session } from '@webmcp-kit/ui/lib/session.svelte';
 
 export const api = createClient({
-  fetch: (input, init) => globalThis.fetch(input, init),
   onUnauthorized: () => clearSession(),
   csrf: () => session.csrfToken,
 });
