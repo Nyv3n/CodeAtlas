@@ -5,7 +5,6 @@ import (
 	"crypto/sha1" //nolint:gosec // G505: a content fingerprint for sharing unchanged entries, not a security hash
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -135,11 +134,6 @@ type writer struct {
 	rep      Report
 }
 
-func jsonOf(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
-}
-
 func list[T any](xs []T) []T {
 	if xs == nil {
 		return []T{}
@@ -217,9 +211,9 @@ func (w *writer) write(ctx context.Context, tx *sql.Tx) error {
 	for i, s := range w.syms {
 		e := w.entries[i]
 		row := []any{s.Kind, s.Package, s.Owner, s.Name, s.FQN(), s.Signature(), strings.Join(s.Modifiers, " "), s.Visibility(),
-			boolInt(s.IsStatic()), s.ReturnType, jsonOf(list(s.Params)), jsonOf(list(s.Throws)), jsonOf(list(s.Extends)), s.Javadoc,
-			s.Source, jsonOf(list(s.Calls)), e.Context, jsonOf(list(s.Annotations)), e.Deprecation}
-		sum := sha1.Sum([]byte(jsonOf(row))) //nolint:gosec // G401: content fingerprint
+			boolInt(s.IsStatic()), s.ReturnType, pyJSON(list(s.Params)), pyJSON(list(s.Throws)), pyJSON(list(s.Extends)), s.Javadoc,
+			s.Source, pyJSON(list(s.Calls)), e.Context, pyJSON(list(s.Annotations)), e.Deprecation}
+		sum := sha1.Sum([]byte(pyJSON(row))) //nolint:gosec // G401: content fingerprint
 		hash := hex.EncodeToString(sum[:])
 		sid, ok := existing[e.Key+"\x00"+hash]
 		if !ok {
