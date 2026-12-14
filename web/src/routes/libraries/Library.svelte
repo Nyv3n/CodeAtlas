@@ -80,7 +80,7 @@
     {/snippet}
     {#snippet lead()}Owned by <strong>{l.owner.email}</strong>; your access:
       <strong>{accessLabel(l.access)}</strong>{/snippet}
-    <PageHead title={l.name} {badges} {lead} />
+    <PageHead title={l.name} {badges} {lead} back={{ href: href('libraries'), label: 'Libraries' }} />
     <JobLine library={l.id} onfinish={() => void load()} />
     {#if tabs.length > 1}<Tabs label="Library sections" selected={tab} items={tabs} />{/if}
     {#if tab === 'index'}

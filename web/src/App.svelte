@@ -68,6 +68,9 @@
   const adminIds = new Set(adminPages.map((p) => p.id));
   const onAdminPage = $derived(adminIds.has(route.name));
   const account = $derived(session.account);
+
+  // Forms and prose read best narrow; lists, tables, detail and explore pages use the kit's wide default.
+  const readable = new Set(['device', 'authorize', 'backup']);
   const returnTo = $derived(`/${hash}`);
   const Page = $derived(pages[route.name]);
 
@@ -100,6 +103,7 @@
     account={{ name: account.name, email: account.email, admin: account.admin }}
     adminMenu={adminPages.map(({ label, icon, href }) => ({ label, icon, href }))}
     {routeKey}
+    width={readable.has(route.name) ? 'readable' : 'wide'}
     onsignedout={() => (location.hash = '#/')}
   >
     {#snippet accountMenu(close)}

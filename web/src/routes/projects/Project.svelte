@@ -2,7 +2,6 @@
   // Project detail: an agent's scope and how to connect agents. The owner sees four tabs and edits; a member it is
   // shared with sees Libraries and Connect an agent and may leave. The tab is part of the address (?tab=).
   import {
-    Breadcrumb,
     Button,
     Empty,
     PageHead,
@@ -90,8 +89,7 @@
 {:else if !project}
   <Skeleton kind="rows" count={4} label="Loading the project…" />
 {:else}
-  <Breadcrumb items={[{ label: 'Projects', href: href('projects') }, { label: project.name }]} />
-  <PageHead title={project.name}>
+  <PageHead title={project.name} back={{ href: href('projects'), label: 'Projects' }}>
     {#snippet lead()}
       {languageLabel(project!.language, project!.language_version)} · owner {project!.mine
         ? 'you'
