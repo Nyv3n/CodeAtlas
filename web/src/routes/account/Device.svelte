@@ -35,7 +35,9 @@
   <PageHead title="Sign in a script" />
   <div class="page-body stack narrow">
     {#if result === 'approved'}
-      <Status kind="success">Approved. The script receives its token the next time it asks; you can close this page.</Status>
+      <Status kind="success">
+        Approved. The script receives its token the next time it asks; you can close this page.
+      </Status>
     {:else}
       <Status kind="info">Denied. The script gets no token.</Status>
     {/if}
@@ -48,10 +50,20 @@
         Approving gives this script an <strong>indexing token</strong>: it may upload and delete releases of the chosen
         library, or of every library you maintain, with your rights, for 30 days. It cannot search or read code.
       </p>
-      <Field label="Library" help="Leave “As the script asks” to keep the library shown above; without one, the token may index every library you maintain." error={errors.library}>
+      <Field
+        label="Library"
+        help="Leave “As the script asks” to keep the library shown above; without one, the token may index every library you maintain."
+        error={errors.library}
+      >
         {#snippet children(f)}
-          <select class="input" id={f.id} aria-describedby={f.describedby} aria-invalid={f.invalid}
-            value={values.library} onchange={(e) => (values.library = e.currentTarget.value)}>
+          <select
+            class="input"
+            id={f.id}
+            aria-describedby={f.describedby}
+            aria-invalid={f.invalid}
+            value={values.library}
+            onchange={(e) => (values.library = e.currentTarget.value)}
+          >
             <option value="">As the script asks</option>
             {#each maintained as name (name)}<option value={name}>{name}</option>{/each}
           </select>
@@ -59,8 +71,16 @@
       </Field>
       <Field label="Token label" help="Shown in your indexing tokens; default “script sign-in”." error={errors.label}>
         {#snippet children(f)}
-          <input class="input" id={f.id} maxlength="100" autocomplete="off" aria-describedby={f.describedby} aria-invalid={f.invalid}
-            value={values.label} oninput={(e) => (values.label = e.currentTarget.value)} />
+          <input
+            class="input"
+            id={f.id}
+            maxlength="100"
+            autocomplete="off"
+            aria-describedby={f.describedby}
+            aria-invalid={f.invalid}
+            value={values.label}
+            oninput={(e) => (values.label = e.currentTarget.value)}
+          />
         {/snippet}
       </Field>
     {/snippet}

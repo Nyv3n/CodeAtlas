@@ -5,7 +5,11 @@
   import { api } from '../../lib/session';
   import { problemText, type Page, type Person, type Project } from './project';
 
-  let { project, onchange, onreload }: { project: Project; onchange: (p: Project) => void; onreload: () => Promise<void> } = $props();
+  let {
+    project,
+    onchange,
+    onreload,
+  }: { project: Project; onchange: (p: Project) => void; onreload: () => Promise<void> } = $props();
 
   const members = $derived(project.members ?? []);
 
@@ -62,8 +66,8 @@
   <section class="stack" aria-labelledby="shared-heading">
     <h2 id="shared-heading">Shared with</h2>
     <p class="muted">
-      Members it is shared with can search the project and connect their agents. They see only the libraries they may read
-      themselves; sharing grants no access to a library.
+      Members it is shared with can search the project and connect their agents. They see only the libraries they may
+      read themselves; sharing grants no access to a library.
     </p>
     {#if members.length === 0}
       <Empty>This project is not shared with anyone. Find a member below to share it.</Empty>
@@ -84,7 +88,15 @@
                 <td data-label="Member"><strong>{m.name}</strong></td>
                 <td data-label="Email">{m.email}</td>
                 <td class="actions">
-                  <Button icon="trash-2" size="sm" variant="danger" aria-label="Remove {m.name}" onclick={() => remove(m)}>Remove</Button>
+                  <Button
+                    icon="trash-2"
+                    size="sm"
+                    variant="danger"
+                    aria-label="Remove {m.name}"
+                    onclick={() => remove(m)}
+                  >
+                    Remove
+                  </Button>
                 </td>
               </tr>
             {/each}
@@ -99,7 +111,14 @@
     <form class="form-inline" role="search" onsubmit={search}>
       <Field label="Find a member" help="Name or email.">
         {#snippet children(f)}
-          <input class="input" type="search" id={f.id} aria-describedby={f.describedby} autocomplete="off" bind:value={q} />
+          <input
+            class="input"
+            type="search"
+            id={f.id}
+            aria-describedby={f.describedby}
+            autocomplete="off"
+            bind:value={q}
+          />
         {/snippet}
       </Field>
       <Button icon="search" type="submit" disabled={searching}>Search</Button>

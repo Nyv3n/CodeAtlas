@@ -1,6 +1,20 @@
 <script lang="ts">
   // The member's own indexing tokens: issue one (secret shown once), revoke one.
-  import { ApiError, Badge, Button, Dialog, Empty, Field, Secret, Skeleton, Status, Time, confirmAction, errorText, toast } from '@webmcp-kit/ui';
+  import {
+    ApiError,
+    Badge,
+    Button,
+    Dialog,
+    Empty,
+    Field,
+    Secret,
+    Skeleton,
+    Status,
+    Time,
+    confirmAction,
+    errorText,
+    toast,
+  } from '@webmcp-kit/ui';
   import { tick } from 'svelte';
   import { api } from '../../lib/session';
 
@@ -134,7 +148,9 @@
 
   {#if secret}
     <div bind:this={secretBox}>
-      <Secret secret={secret.value} copyLabel="Copy token" ondone={done}>New indexing token <strong>{secret.label}</strong></Secret>
+      <Secret secret={secret.value} copyLabel="Copy token" ondone={done}>
+        New indexing token <strong>{secret.label}</strong>
+      </Secret>
     </div>
   {/if}
 
@@ -166,12 +182,19 @@
           {#each tokens as t (t.id)}
             <tr class:dim={!t.active}>
               <td data-label="Label"><strong>{t.label || '–'}</strong> <span class="muted mono">…{t.hint}</span></td>
-              <td data-label="Library">{#if t.library}<code>{t.library}</code>{:else}<span class="muted">All I may index</span>{/if}</td>
+              <td data-label="Library">
+                {#if t.library}<code>{t.library}</code>{:else}<span class="muted">All I may index</span>{/if}
+              </td>
               <td data-label="Created" class="nowrap"><Time iso={iso(t.created_at)} /></td>
               <td data-label="Expires" class="nowrap">
-                {#if t.active}<Time iso={iso(t.expires_at)} mode="until" />{:else}<Time iso={iso(t.expires_at)} mode="exact" />{/if}
+                {#if t.active}<Time iso={iso(t.expires_at)} mode="until" />{:else}<Time
+                    iso={iso(t.expires_at)}
+                    mode="exact"
+                  />{/if}
               </td>
-              <td data-label="Last used" class="nowrap">{#if t.last_used_at}<Time iso={iso(t.last_used_at)} />{:else}<span class="muted">never</span>{/if}</td>
+              <td data-label="Last used" class="nowrap">
+                {#if t.last_used_at}<Time iso={iso(t.last_used_at)} />{:else}<span class="muted">never</span>{/if}
+              </td>
               <td data-label="State">
                 {#if t.active}<Badge tone="success" icon="circle-check">Active</Badge>
                 {:else if t.revoked_at}<Badge icon="ban">Revoked</Badge>
@@ -179,7 +202,15 @@
               </td>
               <td class="actions">
                 {#if t.active}
-                  <Button icon="ban" size="sm" variant="danger" aria-label="Revoke {nameOf(t)}" onclick={() => revoke(t)}>Revoke</Button>
+                  <Button
+                    icon="ban"
+                    size="sm"
+                    variant="danger"
+                    aria-label="Revoke {nameOf(t)}"
+                    onclick={() => revoke(t)}
+                  >
+                    Revoke
+                  </Button>
                 {/if}
               </td>
             </tr>
@@ -195,12 +226,30 @@
     <form id="new-token" class="stack" onsubmit={create}>
       <Field label="Label" help="What the token is for, e.g. the machine or the build job." error={fieldErrors.label}>
         {#snippet children(f)}
-          <input class="input" id={f.id} maxlength="100" autocomplete="off" aria-describedby={f.describedby} aria-invalid={f.invalid} bind:value={label} />
+          <input
+            class="input"
+            id={f.id}
+            maxlength="100"
+            autocomplete="off"
+            aria-describedby={f.describedby}
+            aria-invalid={f.invalid}
+            bind:value={label}
+          />
         {/snippet}
       </Field>
-      <Field label="Library" help="One library you maintain, or every library you may index." error={fieldErrors.library}>
+      <Field
+        label="Library"
+        help="One library you maintain, or every library you may index."
+        error={fieldErrors.library}
+      >
         {#snippet children(f)}
-          <select class="input" id={f.id} aria-describedby={f.describedby} aria-invalid={f.invalid} bind:value={library}>
+          <select
+            class="input"
+            id={f.id}
+            aria-describedby={f.describedby}
+            aria-invalid={f.invalid}
+            bind:value={library}
+          >
             <option value="">All libraries I may index</option>
             {#each maintained as l (l.id)}<option value={String(l.id)}>{l.name}</option>{/each}
           </select>
@@ -208,8 +257,17 @@
       </Field>
       <Field label="Lifetime in days" help="1 to {MAX_DAYS} days." error={fieldErrors.days}>
         {#snippet children(f)}
-          <input class="input input-narrow" type="number" id={f.id} min="1" max={MAX_DAYS} step="1" aria-describedby={f.describedby}
-            aria-invalid={f.invalid} bind:value={days} />
+          <input
+            class="input input-narrow"
+            type="number"
+            id={f.id}
+            min="1"
+            max={MAX_DAYS}
+            step="1"
+            aria-describedby={f.describedby}
+            aria-invalid={f.invalid}
+            bind:value={days}
+          />
         {/snippet}
       </Field>
       {#if formError}<Status>{formError}</Status>{/if}

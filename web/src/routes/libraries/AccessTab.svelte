@@ -136,12 +136,17 @@
         <tbody>
           {#each grants as g (g.id)}
             <tr>
-              <td data-label="Member"><strong>{g.name}</strong><div class="muted">{g.email}</div></td>
+              <td data-label="Member">
+                <strong>{g.name}</strong>
+                <div class="muted">{g.email}</div>
+              </td>
               <td data-label="Level">{levelLabel(g.level)}</td>
               <td data-label="Granted" class="muted"><Time iso={iso(g.granted_at)} /></td>
               <td class="actions">
                 <div class="row-actions">
-                  <Button icon="trash-2" size="sm" variant="danger" onclick={() => remove(g)}>Remove <span class="sr-only">{g.name}</span></Button>
+                  <Button icon="trash-2" size="sm" variant="danger" onclick={() => remove(g)}>
+                    Remove <span class="sr-only">{g.name}</span>
+                  </Button>
                 </div>
               </td>
             </tr>
@@ -157,9 +162,21 @@
     <div class="stack">
       <form class="stack" role="search" aria-label="Find a member" onsubmit={search}>
         <div class="form-grid">
-          <Field label="Name or email" help="Part of a name or an email address." error={searchError.field === 'q' ? searchError.text : ''}>
+          <Field
+            label="Name or email"
+            help="Part of a name or an email address."
+            error={searchError.field === 'q' ? searchError.text : ''}
+          >
             {#snippet children(f)}
-              <input class="input" type="search" id={f.id} aria-describedby={f.describedby} aria-invalid={f.invalid} autocomplete="off" bind:value={q} />
+              <input
+                class="input"
+                type="search"
+                id={f.id}
+                aria-describedby={f.describedby}
+                aria-invalid={f.invalid}
+                autocomplete="off"
+                bind:value={q}
+              />
             {/snippet}
           </Field>
           <Field label="Level">
@@ -182,8 +199,13 @@
           <ul class="list" aria-label="Members found">
             {#each found as p (p.id)}
               <li class="spread">
-                <div><strong>{p.name}</strong><div class="muted">{p.email}</div></div>
-                <Button icon="check" size="sm" disabled={grantBusy === p.id} onclick={() => grant(p)}>Grant <span class="sr-only">{p.name}</span></Button>
+                <div>
+                  <strong>{p.name}</strong>
+                  <div class="muted">{p.email}</div>
+                </div>
+                <Button icon="check" size="sm" disabled={grantBusy === p.id} onclick={() => grant(p)}>
+                  Grant <span class="sr-only">{p.name}</span>
+                </Button>
               </li>
             {/each}
           </ul>

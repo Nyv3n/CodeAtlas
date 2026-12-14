@@ -92,7 +92,10 @@
       <dl class="row-lg">
         {#each totalLabels as [key, label] (key)}
           {#if usage.totals[key] !== undefined}
-            <div class="stack-sm"><dt class="muted">{label}</dt><dd><strong class="num">{usage.totals[key]}</strong></dd></div>
+            <div class="stack-sm">
+              <dt class="muted">{label}</dt>
+              <dd><strong class="num">{usage.totals[key]}</strong></dd>
+            </div>
           {/if}
         {/each}
       </dl>
@@ -126,7 +129,9 @@
                   <td data-label="Nothing similar" class="num">{m.nothing_similar}</td>
                   <td data-label="Errors" class="num">{m.errors}</td>
                   <td data-label="Average" class="num nowrap">{fmt(m.avg_ms)}</td>
-                  <td data-label="Last activity" class="nowrap">{#if m.last_at}<Time iso={iso(m.last_at)} />{:else}–{/if}</td>
+                  <td data-label="Last activity" class="nowrap">
+                    {#if m.last_at}<Time iso={iso(m.last_at)} />{:else}–{/if}
+                  </td>
                 </tr>
               {/each}
             </tbody>

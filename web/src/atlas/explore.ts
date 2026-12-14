@@ -88,7 +88,9 @@ export function isoOf(ms: number): string {
 /** stripDeprecated splits the "[DEPRECATED] " marker of outline lines from the signature. */
 export function stripDeprecated(line: string): { signature: string; deprecated: boolean } {
   const m = '[DEPRECATED] ';
-  return line.startsWith(m) ? { signature: line.slice(m.length), deprecated: true } : { signature: line, deprecated: false };
+  return line.startsWith(m)
+    ? { signature: line.slice(m.length), deprecated: true }
+    : { signature: line, deprecated: false };
 }
 
 /**
@@ -98,14 +100,21 @@ export function stripDeprecated(line: string): { signature: string; deprecated: 
 export function memberName(signature: string): string {
   const s = signature.replace(/@\w+(\([^)]*\))?\s*/g, '');
   const paren = s.indexOf('(');
-  const head = (paren < 0 ? s.split('=')[0] ?? s : s.slice(0, paren)).trim();
+  const head = (paren < 0 ? (s.split('=')[0] ?? s) : s.slice(0, paren)).trim();
   const words = head.split(/[\s<>,]+/).filter(Boolean);
   return words.at(-1) ?? '';
 }
 
 /** words are the request's words worth marking in results (two letters or more). */
 export function words(text: string): string[] {
-  return [...new Set(text.toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter((w) => w.length >= 2))];
+  return [
+    ...new Set(
+      text
+        .toLowerCase()
+        .split(/[^\p{L}\p{N}_]+/u)
+        .filter((w) => w.length >= 2),
+    ),
+  ];
 }
 
 /** marked splits text into plain and matching parts for <mark>. */

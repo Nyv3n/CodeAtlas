@@ -61,7 +61,9 @@
         <select class="input" id={f.id} aria-describedby={f.describedby} value={library} onchange={chooseLibrary}>
           <option value="">All libraries</option>
           {#each libraries as l (l.name)}
-            <option value={l.name}>{l.name}{l.versions.length ? ` (${l.versions.map((v) => v.version).join(', ')})` : ''}</option>
+            <option value={l.name}>
+              {l.name}{l.versions.length ? ` (${l.versions.map((v) => v.version).join(', ')})` : ''}
+            </option>
           {/each}
         </select>
       {/snippet}
@@ -88,7 +90,9 @@
                 <ul class="stack-sm">
                   {#each p.types as t (t.fqn)}
                     <li>
-                      <a class="mono" href={entryHref(t.fqn)} aria-current={t.fqn === current ? 'page' : undefined}>{t.name}</a>
+                      <a class="mono" href={entryHref(t.fqn)} aria-current={t.fqn === current ? 'page' : undefined}>
+                        {t.name}
+                      </a>
                       {#if t.deprecated}<Badge tone="warning">deprecated</Badge>{/if}
                     </li>
                   {/each}

@@ -1,6 +1,21 @@
 <script lang="ts">
   // Administration: the only Git hosts the server may fetch repositories from.
-  import { ApiError, Badge, Button, Dialog, Empty, Field, PageHead, Skeleton, Status, Tag, Time, confirmAction, errorText, toast } from '@webmcp-kit/ui';
+  import {
+    ApiError,
+    Badge,
+    Button,
+    Dialog,
+    Empty,
+    Field,
+    PageHead,
+    Skeleton,
+    Status,
+    Tag,
+    Time,
+    confirmAction,
+    errorText,
+    toast,
+  } from '@webmcp-kit/ui';
   import { href } from '@webmcp-kit/ui/lib/router';
   import type { PageProps } from '../../lib/page';
 
@@ -131,11 +146,21 @@
               <td data-label="Host"><code>{h.host}</code></td>
               <td data-label="Platform">{platformLabel(h.platform)}</td>
               <td data-label="Network">
-                {#if h.internal}<Badge tone="warning" icon="shield">Internal network</Badge>{:else}<Tag>Public</Tag>{/if}
+                {#if h.internal}<Badge tone="warning" icon="shield">Internal network</Badge>{:else}<Tag>
+                    Public
+                  </Tag>{/if}
               </td>
               <td data-label="Added" class="nowrap"><Time iso={iso(h.added_at)} /></td>
               <td class="actions">
-                <Button icon="trash-2" size="sm" variant="danger" aria-label="Remove {h.host}" onclick={() => remove(h)}>Remove</Button>
+                <Button
+                  icon="trash-2"
+                  size="sm"
+                  variant="danger"
+                  aria-label="Remove {h.host}"
+                  onclick={() => remove(h)}
+                >
+                  Remove
+                </Button>
               </td>
             </tr>
           {/each}
@@ -150,12 +175,26 @@
     <form id="permit-host" class="stack" onsubmit={add}>
       <Field label="Host" help="A domain name such as github.com: no scheme, path or port." error={fieldErrors.host}>
         {#snippet children(f)}
-          <input class="input" id={f.id} autocomplete="off" spellcheck="false" aria-describedby={f.describedby} aria-invalid={f.invalid} bind:value={host} />
+          <input
+            class="input"
+            id={f.id}
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby={f.describedby}
+            aria-invalid={f.invalid}
+            bind:value={host}
+          />
         {/snippet}
       </Field>
       <Field label="Platform" error={fieldErrors.platform}>
         {#snippet children(f)}
-          <select class="input" id={f.id} aria-describedby={f.describedby} aria-invalid={f.invalid} bind:value={platform}>
+          <select
+            class="input"
+            id={f.id}
+            aria-describedby={f.describedby}
+            aria-invalid={f.invalid}
+            bind:value={platform}
+          >
             {#each platforms as p (p.id)}<option value={p.id}>{p.label}</option>{/each}
           </select>
         {/snippet}

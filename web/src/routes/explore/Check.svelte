@@ -66,7 +66,13 @@
   <form class="stack" onsubmit={submit}>
     <Field label="Code" help="One file at a time; it is checked, not stored.">
       {#snippet children(f)}
-        <textarea class="input mono" rows="14" spellcheck="false" id={f.id} aria-describedby={f.describedby} bind:value={code}></textarea>
+        <textarea
+          class="input mono"
+          rows="14"
+          spellcheck="false"
+          id={f.id}
+          aria-describedby={f.describedby}
+          bind:value={code}></textarea>
       {/snippet}
     </Field>
     <div class="form-actions">
@@ -87,14 +93,20 @@
       {/if}
       <dl class="row">
         <dt class="muted">Checked against</dt>
-        <dd>{#if scopeText}<Tag icon="library">{scopeText}</Tag>{:else}<span class="muted">no library</span>{/if}</dd>
-        {#if answer.language}<dt class="muted">Language</dt><dd>{answer.language}</dd>{/if}
-        {#if answer.checked}<dt class="muted">References checked</dt><dd class="num">{answer.checked_references}</dd>{/if}
+        <dd>
+          {#if scopeText}<Tag icon="library">{scopeText}</Tag>{:else}<span class="muted">no library</span>{/if}
+        </dd>
+        {#if answer.language}<dt class="muted">Language</dt>
+          <dd>{answer.language}</dd>{/if}
+        {#if answer.checked}<dt class="muted">References checked</dt>
+          <dd class="num">{answer.checked_references}</dd>{/if}
       </dl>
       {#if answer.problems.length}<Findings title="Problems" kind="error" items={answer.problems} />{/if}
       {#if answer.warnings.length}<Findings title="Warnings" kind="warning" items={answer.warnings} />{/if}
       {#if answer.indexed_imports.length}
-        <p class="muted">Imports found in the view: {#each answer.indexed_imports as i, n (i)}{n ? ', ' : ''}<code>{i}</code>{/each}</p>
+        <p class="muted">
+          Imports found in the view: {#each answer.indexed_imports as i, n (i)}{n ? ', ' : ''}<code>{i}</code>{/each}
+        </p>
       {/if}
     </section>
   {/if}

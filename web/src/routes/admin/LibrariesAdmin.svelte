@@ -1,6 +1,19 @@
 <script lang="ts">
   // Every library as metadata only (administrators manage but do not read private content): visibility and owner.
-  import { ApiError, Badge, Button, Dialog, Empty, Field, Skeleton, Status, Time, confirmAction, errorText, toast } from '@webmcp-kit/ui';
+  import {
+    ApiError,
+    Badge,
+    Button,
+    Dialog,
+    Empty,
+    Field,
+    Skeleton,
+    Status,
+    Time,
+    confirmAction,
+    errorText,
+    toast,
+  } from '@webmcp-kit/ui';
   import { api } from '../../lib/session';
 
   interface Person {
@@ -103,7 +116,10 @@
       toast(`${l.name} now belongs to ${who.email}.`);
       await load();
     } catch (err) {
-      formError = err instanceof ApiError && err.problem?.suggestion ? `${errorText(err)} (${err.problem.suggestion})` : errorText(err);
+      formError =
+        err instanceof ApiError && err.problem?.suggestion
+          ? `${errorText(err)} (${err.problem.suggestion})`
+          : errorText(err);
     } finally {
       busy = false;
     }
@@ -112,7 +128,9 @@
 
 <section class="stack" aria-labelledby="libraries-heading">
   <h2 id="libraries-heading">Libraries</h2>
-  <p class="muted">Every library, as metadata only: administrators manage visibility and ownership but do not read private code.</p>
+  <p class="muted">
+    Every library, as metadata only: administrators manage visibility and ownership but do not read private code.
+  </p>
   {#if loadError}
     <Status>{loadError}</Status>
   {:else if !libraries}
@@ -139,15 +157,30 @@
               <td data-label="Library"><strong>{l.name}</strong> <span class="muted">{l.language}</span></td>
               <td data-label="Owner">{l.owner.name} <span class="muted">{l.owner.email}</span></td>
               <td data-label="Visibility">
-                {#if l.visibility === 'global'}<Badge tone="info" icon="users">Global</Badge>{:else}<Badge icon="lock">Private</Badge>{/if}
+                {#if l.visibility === 'global'}<Badge tone="info" icon="users">Global</Badge>{:else}<Badge icon="lock">
+                    Private
+                  </Badge>{/if}
               </td>
               <td data-label="Releases" class="num">{l.releases.length}</td>
               <td data-label="Created" class="nowrap"><Time iso={iso(l.created_at)} /></td>
               <td class="actions">
                 <div class="row-actions">
-                  <Button icon={l.visibility === 'global' ? 'lock' : 'users'} size="sm" aria-label="Make {l.name} {l.visibility === 'global' ? 'private' : 'global'}"
-                    onclick={() => setVisibility(l)}>{l.visibility === 'global' ? 'Make private' : 'Make global'}</Button>
-                  <Button icon="circle-user" size="sm" aria-label="Change owner of {l.name}" onclick={() => openOwner(l)}>Change owner</Button>
+                  <Button
+                    icon={l.visibility === 'global' ? 'lock' : 'users'}
+                    size="sm"
+                    aria-label="Make {l.name} {l.visibility === 'global' ? 'private' : 'global'}"
+                    onclick={() => setVisibility(l)}
+                  >
+                    {l.visibility === 'global' ? 'Make private' : 'Make global'}
+                  </Button>
+                  <Button
+                    icon="circle-user"
+                    size="sm"
+                    aria-label="Change owner of {l.name}"
+                    onclick={() => openOwner(l)}
+                  >
+                    Change owner
+                  </Button>
                 </div>
               </td>
             </tr>
@@ -164,7 +197,15 @@
     <form class="form-inline" role="search" onsubmit={search}>
       <Field label="Find a member" help="At least 2 characters of a name or email." error={findError}>
         {#snippet children(f)}
-          <input class="input" type="search" id={f.id} autocomplete="off" aria-describedby={f.describedby} aria-invalid={f.invalid} bind:value={find} />
+          <input
+            class="input"
+            type="search"
+            id={f.id}
+            autocomplete="off"
+            aria-describedby={f.describedby}
+            aria-invalid={f.invalid}
+            bind:value={find}
+          />
         {/snippet}
       </Field>
       <Button icon="search" type="submit">Search</Button>
@@ -175,7 +216,10 @@
       <fieldset class="stack-sm">
         <legend>Members</legend>
         {#each found as p (p.id)}
-          <label class="row"><input class="check" type="radio" name="new-owner" value={String(p.id)} bind:group={picked} />{p.name} <span class="muted">{p.email}</span></label>
+          <label class="row">
+            <input class="check" type="radio" name="new-owner" value={String(p.id)} bind:group={picked} />{p.name}
+            <span class="muted">{p.email}</span>
+          </label>
         {/each}
       </fieldset>
     {/if}

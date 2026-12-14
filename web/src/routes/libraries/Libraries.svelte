@@ -3,7 +3,15 @@
   import { Badge, Button, Dialog, Empty, Field, PageHead, Skeleton, Status, Tag, href, toast } from '@webmcp-kit/ui';
   import type { PageProps } from '../../lib/page';
   import { api } from '../../lib/session';
-  import { accessLabel, formError, languageLabel, languages, problemText, type LibraryView, type Page } from './library';
+  import {
+    accessLabel,
+    formError,
+    languageLabel,
+    languages,
+    problemText,
+    type LibraryView,
+    type Page,
+  } from './library';
 
   let props: PageProps = $props();
   $effect(() => void props);
@@ -127,14 +135,32 @@
 {#if creating}
   <Dialog open title="New library" size="sm" onclose={() => (creating = false)}>
     <form id={formId} class="stack" onsubmit={create}>
-      <Field label="Name" help="Letters, digits, '.', '_' or '-'; unique across the service." error={error.field === 'name' ? error.text : ''}>
+      <Field
+        label="Name"
+        help="Letters, digits, '.', '_' or '-'; unique across the service."
+        error={error.field === 'name' ? error.text : ''}
+      >
         {#snippet children(f)}
-          <input class="input" id={f.id} aria-describedby={f.describedby} aria-invalid={f.invalid} autocomplete="off" required bind:value={name} />
+          <input
+            class="input"
+            id={f.id}
+            aria-describedby={f.describedby}
+            aria-invalid={f.invalid}
+            autocomplete="off"
+            required
+            bind:value={name}
+          />
         {/snippet}
       </Field>
       <Field label="Language" error={error.field === 'language' ? error.text : ''}>
         {#snippet children(f)}
-          <select class="input" id={f.id} aria-describedby={f.describedby} aria-invalid={f.invalid} bind:value={language}>
+          <select
+            class="input"
+            id={f.id}
+            aria-describedby={f.describedby}
+            aria-invalid={f.invalid}
+            bind:value={language}
+          >
             {#each languages as l (l.value)}<option value={l.value}>{l.label}</option>{/each}
           </select>
         {/snippet}

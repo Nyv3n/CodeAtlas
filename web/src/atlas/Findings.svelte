@@ -22,12 +22,16 @@
         <div class="row">
           {#if f.line !== undefined}<Tag>Line {f.line}</Tag>{/if}
           <span class="em-status {kind === 'error' ? 'danger' : 'warning'}">
-            <Icon name={kind === 'error' ? 'circle-alert' : 'triangle-alert'} /><span class="sr-only">{kind === 'error' ? 'Problem' : 'Warning'}:</span>
+            <Icon name={kind === 'error' ? 'circle-alert' : 'triangle-alert'} /><span class="sr-only">
+              {kind === 'error' ? 'Problem' : 'Warning'}:
+            </span>
           </span>
           <span>{f.problem}</span>
         </div>
         {#if similar.length}
-          <div class="row"><span class="muted">Did you mean</span>{#each similar as s (s)}<code>{s}</code>{/each}</div>
+          <div class="row">
+            <span class="muted">Did you mean</span>{#each similar as s (s)}<code>{s}</code>{/each}
+          </div>
         {/if}
         {#if f.overloads?.length}
           <div class="stack-sm">

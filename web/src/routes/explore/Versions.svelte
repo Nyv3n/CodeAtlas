@@ -32,8 +32,18 @@
   const q = $derived(new URLSearchParams(query));
   const tab = $derived(q.get('tab') === 'history' ? 'history' : 'compare');
   const tabs = [
-    { id: 'compare', label: 'Compare two releases', icon: 'git-compare' as const, href: hrefQuery(['explore', 'versions'], { tab: 'compare' }) },
-    { id: 'history', label: 'History of one name', icon: 'history' as const, href: hrefQuery(['explore', 'versions'], { tab: 'history' }) },
+    {
+      id: 'compare',
+      label: 'Compare two releases',
+      icon: 'git-compare' as const,
+      href: hrefQuery(['explore', 'versions'], { tab: 'compare' }),
+    },
+    {
+      id: 'history',
+      label: 'History of one name',
+      icon: 'history' as const,
+      href: hrefQuery(['explore', 'versions'], { tab: 'history' }),
+    },
   ];
 
   // The form starts from the address (the page is created anew when the address changes).
@@ -109,7 +119,8 @@
   }
 
   const nothing = $derived(
-    diff !== null && diff.summary.added + diff.summary.removed + diff.summary.changed + diff.summary.newly_deprecated === 0,
+    diff !== null &&
+      diff.summary.added + diff.summary.removed + diff.summary.changed + diff.summary.newly_deprecated === 0,
   );
 </script>
 
@@ -138,14 +149,26 @@
         </Field>
         <Field label="From">
           {#snippet children(f)}
-            <select class="input" id={f.id} aria-describedby={f.describedby} bind:value={from} disabled={!releases.length}>
+            <select
+              class="input"
+              id={f.id}
+              aria-describedby={f.describedby}
+              bind:value={from}
+              disabled={!releases.length}
+            >
               {#each releases as v (v)}<option value={v}>{v}</option>{/each}
             </select>
           {/snippet}
         </Field>
         <Field label="To">
           {#snippet children(f)}
-            <select class="input" id={f.id} aria-describedby={f.describedby} bind:value={to} disabled={!releases.length}>
+            <select
+              class="input"
+              id={f.id}
+              aria-describedby={f.describedby}
+              bind:value={to}
+              disabled={!releases.length}
+            >
               {#each releases as v (v)}<option value={v}>{v}</option>{/each}
             </select>
           {/snippet}
@@ -171,7 +194,9 @@
         {#if nothing}
           <Empty>
             There are no differences in the public API between these releases.
-            {#snippet action()}<Button icon="book-open" href={browseHref(diff?.library ?? '')}>Browse the packages</Button>{/snippet}
+            {#snippet action()}<Button icon="book-open" href={browseHref(diff?.library ?? '')}>
+                Browse the packages
+              </Button>{/snippet}
           </Empty>
         {:else}
           {#each [{ title: 'Removed', lines: diff.removed }, { title: 'Added', lines: diff.added }] as { title, lines } (title)}
@@ -181,7 +206,9 @@
                 <ul class="list">
                   {#each lines as line (line)}
                     {@const x = split(line)}
-                    <li class="stack-sm"><span class="mono">{x.fqn}</span>{#if x.signature}<code>{x.signature}</code>{/if}</li>
+                    <li class="stack-sm">
+                      <span class="mono">{x.fqn}</span>{#if x.signature}<code>{x.signature}</code>{/if}
+                    </li>
                   {/each}
                 </ul>
               </section>
@@ -198,7 +225,10 @@
               <h3 id="dep-h">Newly deprecated ({diff.newly_deprecated.length})</h3>
               <ul class="list">
                 {#each diff.newly_deprecated as d (d.fqn)}
-                  <li><a class="mono" href={entryHref(d.fqn)}>{d.fqn}</a>{#if d.reason} <span class="muted">{d.reason}</span>{/if}</li>
+                  <li>
+                    <a class="mono" href={entryHref(d.fqn)}>{d.fqn}</a>{#if d.reason}
+                      <span class="muted">{d.reason}</span>{/if}
+                  </li>
                 {/each}
               </ul>
             </section>
@@ -209,7 +239,10 @@
               <ul class="list">
                 {#each diff.changed as c (c.fqn)}
                   <li class="stack-sm">
-                    <span><a class="mono" href={entryHref(c.fqn)}>{c.fqn}</a> <span class="muted">{c.changed.join(', ')}</span></span>
+                    <span>
+                      <a class="mono" href={entryHref(c.fqn)}>{c.fqn}</a>
+                      <span class="muted">{c.changed.join(', ')}</span>
+                    </span>
                     {#if c.from && c.to && c.from !== c.to}
                       <code>{c.from}</code>
                       <code>{c.to}</code>
@@ -259,7 +292,9 @@
                   <td data-label="Signature"><code>{p.signature}</code></td>
                   <td data-label="Releases">{p.in_versions}</td>
                   <td data-label="Deprecation">
-                    {#if p.deprecated}<Badge tone="warning" icon="triangle-alert">deprecated</Badge>{typeof p.deprecated === 'string' ? ` ${p.deprecated}` : ''}
+                    {#if p.deprecated}<Badge tone="warning" icon="triangle-alert">
+                        deprecated
+                      </Badge>{typeof p.deprecated === 'string' ? ` ${p.deprecated}` : ''}
                     {:else}<span class="muted">no</span>{/if}
                   </td>
                 </tr>

@@ -89,7 +89,15 @@
     <form id="{uid}-rename" class="stack" onsubmit={rename}>
       <Field label="Name" help="Letters, digits, '.', '_' or '-'." error={error.field === 'name' ? error.text : ''}>
         {#snippet children(f)}
-          <input class="input" id={f.id} aria-describedby={f.describedby} aria-invalid={f.invalid} autocomplete="off" required bind:value={name} />
+          <input
+            class="input"
+            id={f.id}
+            aria-describedby={f.describedby}
+            aria-invalid={f.invalid}
+            autocomplete="off"
+            required
+            bind:value={name}
+          />
         {/snippet}
       </Field>
       {#if error.text && !error.field}<Status>{error.text}</Status>{/if}

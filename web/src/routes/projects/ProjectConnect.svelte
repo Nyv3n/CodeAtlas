@@ -1,7 +1,20 @@
 <script lang="ts">
   // Tab Connect an agent: the project's MCP endpoint, the commands to connect a client, the optional editor hook, and
   // the member's own connection credentials (a new one's secret is shown once).
-  import { Badge, Button, CopyButton, Dialog, Empty, Field, Secret, Skeleton, Status, Time, confirmAction, toast } from '@webmcp-kit/ui';
+  import {
+    Badge,
+    Button,
+    CopyButton,
+    Dialog,
+    Empty,
+    Field,
+    Secret,
+    Skeleton,
+    Status,
+    Time,
+    confirmAction,
+    toast,
+  } from '@webmcp-kit/ui';
   import { tick } from 'svelte';
   import { api } from '../../lib/session';
   import { all, iso, problemField, problemText, type Credential, type Project } from './project';
@@ -129,7 +142,10 @@
       </div>
       <div class="stack-sm">
         <h3>With a connection credential</h3>
-        <p class="muted">For clients without a browser: put a connection credential (below) in the environment variable CODEATLAS_TOKEN.</p>
+        <p class="muted">
+          For clients without a browser: put a connection credential (below) in the environment variable
+          CODEATLAS_TOKEN.
+        </p>
         <div class="copy-block">
           <pre class="mono">{tokenCmd}</pre>
           <CopyButton text={tokenCmd} label="Copy" title="Copy the command with a credential" />
@@ -143,8 +159,8 @@
   <section class="stack" aria-labelledby="hook-heading">
     <h2 id="hook-heading">Editor hook (optional)</h2>
     <p class="muted">
-      The hook sends each file your agent writes to the project's working copy and reports problems back to the agent. It needs
-      two environment variables; CODEATLAS_TOKEN is a connection credential.
+      The hook sends each file your agent writes to the project's working copy and reports problems back to the agent.
+      It needs two environment variables; CODEATLAS_TOKEN is a connection credential.
     </p>
     {#if publicURL}
       <div class="copy-block">
@@ -167,7 +183,12 @@
     </div>
     {#if fresh}
       <div bind:this={notice}>
-        <Secret secret={fresh.secret} copyLabel="Copy credential" copyTitle="Copy the new credential" ondone={() => (fresh = null)}>
+        <Secret
+          secret={fresh.secret}
+          copyLabel="Copy credential"
+          copyTitle="Copy the new credential"
+          ondone={() => (fresh = null)}
+        >
           New connection credential <strong>{fresh.label}</strong> for {project.name}.
         </Secret>
       </div>
@@ -201,9 +222,13 @@
               <tr>
                 <td data-label="Label"><strong>{c.label}</strong> <span class="muted mono">…{c.hint}</span></td>
                 <td data-label="Created"><Time iso={iso(c.created_at)} /></td>
-                <td data-label="Expires"><Time iso={iso(c.expires_at)} mode={s === 'active' ? 'until' : 'relative'} /></td>
+                <td data-label="Expires">
+                  <Time iso={iso(c.expires_at)} mode={s === 'active' ? 'until' : 'relative'} />
+                </td>
                 <td data-label="Last used">
-                  {#if c.last_used_at !== null}<Time iso={iso(c.last_used_at)} />{:else}<span class="muted">never</span>{/if}
+                  {#if c.last_used_at !== null}<Time iso={iso(c.last_used_at)} />{:else}<span class="muted">
+                      never
+                    </span>{/if}
                 </td>
                 <td data-label="State">
                   {#if s === 'active'}<Badge tone="success" icon="circle-check">Active</Badge>
@@ -212,7 +237,15 @@
                 </td>
                 <td class="actions">
                   {#if s === 'active'}
-                    <Button icon="ban" size="sm" variant="danger" aria-label="Revoke {c.label}" onclick={() => revoke(c)}>Revoke</Button>
+                    <Button
+                      icon="ban"
+                      size="sm"
+                      variant="danger"
+                      aria-label="Revoke {c.label}"
+                      onclick={() => revoke(c)}
+                    >
+                      Revoke
+                    </Button>
                   {/if}
                 </td>
               </tr>
@@ -227,9 +260,20 @@
 {#if creating}
   <Dialog open title="New credential" size="sm" onclose={() => (creating = false)}>
     <form id="new-credential" class="stack" onsubmit={create}>
-      <Field label="Label" help="Where you use it, for example laptop." error={field === 'label' ? formError : undefined}>
+      <Field
+        label="Label"
+        help="Where you use it, for example laptop."
+        error={field === 'label' ? formError : undefined}
+      >
         {#snippet children(f)}
-          <input class="input" id={f.id} aria-describedby={f.describedby} aria-invalid={f.invalid} autocomplete="off" bind:value={label} />
+          <input
+            class="input"
+            id={f.id}
+            aria-describedby={f.describedby}
+            aria-invalid={f.invalid}
+            autocomplete="off"
+            bind:value={label}
+          />
         {/snippet}
       </Field>
       <Field label="Lifetime in days" help="1 to 365 days." error={field === 'days' ? formError : undefined}>

@@ -1,7 +1,18 @@
 <script lang="ts">
   // Project detail: an agent's scope and how to connect agents. The owner sees four tabs and edits; a member it is
   // shared with sees Libraries and Connect an agent and may leave. The tab is part of the address (?tab=).
-  import { Breadcrumb, Button, Empty, PageHead, Skeleton, Tabs, confirmAction, href, hrefQuery, toast } from '@webmcp-kit/ui';
+  import {
+    Breadcrumb,
+    Button,
+    Empty,
+    PageHead,
+    Skeleton,
+    Tabs,
+    confirmAction,
+    href,
+    hrefQuery,
+    toast,
+  } from '@webmcp-kit/ui';
   import type { IconName } from '@webmcp-kit/ui';
   import type { PageProps } from '../../lib/page';
   import { api, session } from '../../lib/session';
@@ -82,7 +93,9 @@
   <Breadcrumb items={[{ label: 'Projects', href: href('projects') }, { label: project.name }]} />
   <PageHead title={project.name}>
     {#snippet lead()}
-      {languageLabel(project!.language, project!.language_version)} · owner {project!.mine ? 'you' : project!.owner.name}
+      {languageLabel(project!.language, project!.language_version)} · owner {project!.mine
+        ? 'you'
+        : project!.owner.name}
       · {project!.has_workspace ? 'you have a working copy' : 'no working copy'}
     {/snippet}
     {#snippet actions()}

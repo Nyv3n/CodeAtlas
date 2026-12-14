@@ -3,7 +3,15 @@
   // "newest fitting". Adding offers the libraries the owner can read that are not yet in the project.
   import { Button, Dialog, Field, Status } from '@webmcp-kit/ui';
   import { api } from '../../lib/session';
-  import { all, problemField, problemText, type LibrarySummary, type Project, type ProjectLibrary, type Release } from './project';
+  import {
+    all,
+    problemField,
+    problemText,
+    type LibrarySummary,
+    type Project,
+    type ProjectLibrary,
+    type Release,
+  } from './project';
 
   interface Props {
     project: Project;
@@ -28,7 +36,9 @@
   let field = $state('');
   let busy = $state(false);
 
-  const chosenName = $derived(adding ? (choices?.find((c) => String(c.id) === chosen)?.name ?? '') : (library?.name ?? library?.alias ?? ''));
+  const chosenName = $derived(
+    adding ? (choices?.find((c) => String(c.id) === chosen)?.name ?? '') : (library?.name ?? library?.alias ?? ''),
+  );
 
   async function loadChoices() {
     try {
@@ -91,7 +101,7 @@
   const fields = ['library', 'alias', 'pinned_version'];
 </script>
 
-<Dialog open title={adding ? 'Add a library' : `Change ${library?.alias ?? ''}`} onclose={onclose}>
+<Dialog open title={adding ? 'Add a library' : `Change ${library?.alias ?? ''}`} {onclose}>
   <form id="library-form" class="stack" onsubmit={save}>
     {#if adding}
       <Field
@@ -109,7 +119,9 @@
             disabled={choices === null}
             onchange={(ev) => pick(ev.currentTarget.value)}
           >
-            <option value="">{choices === null ? 'Loading…' : choices.length === 0 ? 'No other library to add' : 'Choose a library'}</option>
+            <option value="">
+              {choices === null ? 'Loading…' : choices.length === 0 ? 'No other library to add' : 'Choose a library'}
+            </option>
             {#each choices ?? [] as c (c.id)}<option value={String(c.id)}>{c.name}</option>{/each}
           </select>
         {/snippet}
@@ -123,7 +135,14 @@
       error={field === 'alias' ? formError : undefined}
     >
       {#snippet children(f)}
-        <input class="input" id={f.id} aria-describedby={f.describedby} aria-invalid={f.invalid} autocomplete="off" bind:value={alias} />
+        <input
+          class="input"
+          id={f.id}
+          aria-describedby={f.describedby}
+          aria-invalid={f.invalid}
+          autocomplete="off"
+          bind:value={alias}
+        />
       {/snippet}
     </Field>
     <Field

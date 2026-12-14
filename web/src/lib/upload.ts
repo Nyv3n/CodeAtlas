@@ -12,7 +12,12 @@ export function archiveType(name: string): string | null {
 }
 
 /** uploadArchive sends a release archive; the answer is `{job}` (202). */
-export async function uploadArchive(library: number, version: string, file: File, languageVersion = ''): Promise<{ job: number }> {
+export async function uploadArchive(
+  library: number,
+  version: string,
+  file: File,
+  languageVersion = '',
+): Promise<{ job: number }> {
   const type = archiveType(file.name);
   if (!type) throw new ApiError(415, null, 'Choose a .zip or .tar.gz file.');
   const q = languageVersion ? `?language_version=${encodeURIComponent(languageVersion)}` : '';

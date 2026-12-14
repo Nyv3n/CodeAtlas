@@ -49,7 +49,9 @@
     <Empty>
       This project has no libraries yet, so an agent will find nothing in it.
       {#snippet action()}
-        {#if project.mine}<Button icon="plus" variant="primary" onclick={() => (editing = 'new')}>Add a library</Button>{/if}
+        {#if project.mine}<Button icon="plus" variant="primary" onclick={() => (editing = 'new')}>
+            Add a library
+          </Button>{/if}
       {/snippet}
     </Empty>
   {:else}
@@ -77,21 +79,35 @@
                 {/if}
               </td>
               <td data-label="Release">
-                {#if l.pinned_version}<span class="mono">{l.pinned_version}</span>{:else}<span class="muted">Newest fitting</span>{/if}
+                {#if l.pinned_version}<span class="mono">{l.pinned_version}</span>{:else}<span class="muted">
+                    Newest fitting
+                  </span>{/if}
               </td>
               <td data-label="For you">
                 {#if l.available}
                   <Badge tone="success" icon="circle-check">Available</Badge>
                 {:else}
-                  <Badge tone="warning" icon="eye-off" title="Skipped when you search this project">Not available</Badge>
+                  <Badge tone="warning" icon="eye-off" title="Skipped when you search this project">
+                    Not available
+                  </Badge>
                 {/if}
               </td>
               {#if project.mine}
                 <td class="actions">
                   {#if l.library_id !== undefined}
                     <span class="row-actions">
-                      <Button icon="pencil" size="sm" aria-label="Change {l.alias}" onclick={() => (editing = l)}>Change</Button>
-                      <Button icon="trash-2" size="sm" variant="danger" aria-label="Remove {l.alias}" onclick={() => remove(l)}>Remove</Button>
+                      <Button icon="pencil" size="sm" aria-label="Change {l.alias}" onclick={() => (editing = l)}>
+                        Change
+                      </Button>
+                      <Button
+                        icon="trash-2"
+                        size="sm"
+                        variant="danger"
+                        aria-label="Remove {l.alias}"
+                        onclick={() => remove(l)}
+                      >
+                        Remove
+                      </Button>
                     </span>
                   {/if}
                 </td>

@@ -10,7 +10,12 @@
 
   const tabs = [
     { id: 'people', label: 'People', icon: 'users', href: hrefQuery(['admin', 'members'], { tab: 'people' }) },
-    { id: 'libraries', label: 'Libraries', icon: 'library', href: hrefQuery(['admin', 'members'], { tab: 'libraries' }) },
+    {
+      id: 'libraries',
+      label: 'Libraries',
+      icon: 'library',
+      href: hrefQuery(['admin', 'members'], { tab: 'libraries' }),
+    },
   ] as const;
   const tab = $derived(new URLSearchParams(query).get('tab') === 'libraries' ? 'libraries' : 'people');
   const me = $derived({ email: session.account?.email ?? '' });

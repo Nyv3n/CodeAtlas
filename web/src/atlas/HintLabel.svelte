@@ -7,7 +7,11 @@
 </script>
 
 {#if source === 'agent'}
-  <Badge tone="info" icon="bot" title="Written by an agent. The source code is the truth.">Hint, written by an agent</Badge>
+  <Badge tone="info" icon="bot" title="Written by an agent. The source code is the truth.">
+    Hint, written by an agent
+  </Badge>
 {:else}
-  <Badge tone="info" icon="pencil" title="Written by a member. The source code is the truth.">Hint, written by a member</Badge>
+  <Badge tone="info" icon="pencil" title="Written by a member. The source code is the truth.">
+    Hint, written by a member
+  </Badge>
 {/if}

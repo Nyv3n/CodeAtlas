@@ -111,7 +111,8 @@
       title: 'Remove link',
       question: 'Remove the link to {}?',
       object: link.url,
-      consequence: 'Fetching from this repository stops and the stored token is deleted. Releases already indexed stay.',
+      consequence:
+        'Fetching from this repository stops and the stored token is deleted. Releases already indexed stay.',
       severity: 'danger',
       confirm: 'Remove link',
       icon: 'trash-2',
@@ -130,41 +131,53 @@
 </script>
 
 {#if lib.can_maintain}
-<section class="stack" aria-labelledby="{uid}-upload">
-  <h2 id="{uid}-upload">Archive upload</h2>
-  <form class="stack" aria-labelledby="{uid}-upload" onsubmit={upload}>
-    <div class="form-grid">
-      <Field label="Version" help="For example 1.2.0. A version that exists is replaced as a whole.">
-        {#snippet children(f)}
-          <input class="input" id={f.id} aria-describedby={f.describedby} autocomplete="off" required bind:value={version} />
-        {/snippet}
-      </Field>
-      <Field label="Language version (optional)" help="Detected from the build files when left empty.">
-        {#snippet children(f)}
-          <input class="input input-narrow" id={f.id} aria-describedby={f.describedby} autocomplete="off" bind:value={uploadLanguage} />
-        {/snippet}
-      </Field>
-      <Field label="Archive" help="A .zip or .tar.gz of the sources.">
-        {#snippet children(f)}
-          <input
-            class="input"
-            type="file"
-            accept=".zip,.jar,.tar.gz,.tgz"
-            id={f.id}
-            aria-describedby={f.describedby}
-            bind:this={fileInput}
-            onchange={(ev) => (file = (ev.currentTarget as HTMLInputElement).files?.[0] ?? null)}
-          />
-        {/snippet}
-      </Field>
-    </div>
-    <div class="form-actions">
-      <Button icon="upload" variant="primary" type="submit" disabled={uploading}>Upload</Button>
-    </div>
-    {#if uploadError}<Status>{uploadError}</Status>{/if}
-  </form>
-</section>
-
+  <section class="stack" aria-labelledby="{uid}-upload">
+    <h2 id="{uid}-upload">Archive upload</h2>
+    <form class="stack" aria-labelledby="{uid}-upload" onsubmit={upload}>
+      <div class="form-grid">
+        <Field label="Version" help="For example 1.2.0. A version that exists is replaced as a whole.">
+          {#snippet children(f)}
+            <input
+              class="input"
+              id={f.id}
+              aria-describedby={f.describedby}
+              autocomplete="off"
+              required
+              bind:value={version}
+            />
+          {/snippet}
+        </Field>
+        <Field label="Language version (optional)" help="Detected from the build files when left empty.">
+          {#snippet children(f)}
+            <input
+              class="input input-narrow"
+              id={f.id}
+              aria-describedby={f.describedby}
+              autocomplete="off"
+              bind:value={uploadLanguage}
+            />
+          {/snippet}
+        </Field>
+        <Field label="Archive" help="A .zip or .tar.gz of the sources.">
+          {#snippet children(f)}
+            <input
+              class="input"
+              type="file"
+              accept=".zip,.jar,.tar.gz,.tgz"
+              id={f.id}
+              aria-describedby={f.describedby}
+              bind:this={fileInput}
+              onchange={(ev) => (file = (ev.currentTarget as HTMLInputElement).files?.[0] ?? null)}
+            />
+          {/snippet}
+        </Field>
+      </div>
+      <div class="form-actions">
+        <Button icon="upload" variant="primary" type="submit" disabled={uploading}>Upload</Button>
+      </div>
+      {#if uploadError}<Status>{uploadError}</Status>{/if}
+    </form>
+  </section>
 {/if}
 
 <section class="stack" aria-labelledby="{uid}-git">
@@ -188,35 +201,56 @@
     </div>
     <p class="muted">
       {#if link.last_fetch_at}
-        Last fetch <Time iso={iso(link.last_fetch_at)} />: {link.last_fetch_status === 'ok' ? 'succeeded' : link.last_fetch_status}
+        Last fetch <Time iso={iso(link.last_fetch_at)} />: {link.last_fetch_status === 'ok'
+          ? 'succeeded'
+          : link.last_fetch_status}
       {:else}
         Not fetched yet.
       {/if}
     </p>
     {#if lib.can_maintain}
-    <form class="stack" aria-label="Fetch from the repository" onsubmit={fetchRef}>
-      <div class="form-grid">
-        <Field label="Tag, branch or commit">
-          {#snippet children(f)}
-            <input class="input" id={f.id} aria-describedby={f.describedby} autocomplete="off" required bind:value={ref} />
-          {/snippet}
-        </Field>
-        <Field label="Version name (optional)" help="Default: derived from the ref, a leading v dropped.">
-          {#snippet children(f)}
-            <input class="input" id={f.id} aria-describedby={f.describedby} autocomplete="off" bind:value={fetchVersion} />
-          {/snippet}
-        </Field>
-        <Field label="Language version (optional)">
-          {#snippet children(f)}
-            <input class="input input-narrow" id={f.id} aria-describedby={f.describedby} autocomplete="off" bind:value={fetchLanguage} />
-          {/snippet}
-        </Field>
-      </div>
-      <div class="form-actions">
-        <Button icon="download" variant="primary" type="submit" disabled={fetching}>Fetch and index</Button>
-      </div>
-      {#if fetchError}<Status>{fetchError}</Status>{/if}
-    </form>
+      <form class="stack" aria-label="Fetch from the repository" onsubmit={fetchRef}>
+        <div class="form-grid">
+          <Field label="Tag, branch or commit">
+            {#snippet children(f)}
+              <input
+                class="input"
+                id={f.id}
+                aria-describedby={f.describedby}
+                autocomplete="off"
+                required
+                bind:value={ref}
+              />
+            {/snippet}
+          </Field>
+          <Field label="Version name (optional)" help="Default: derived from the ref, a leading v dropped.">
+            {#snippet children(f)}
+              <input
+                class="input"
+                id={f.id}
+                aria-describedby={f.describedby}
+                autocomplete="off"
+                bind:value={fetchVersion}
+              />
+            {/snippet}
+          </Field>
+          <Field label="Language version (optional)">
+            {#snippet children(f)}
+              <input
+                class="input input-narrow"
+                id={f.id}
+                aria-describedby={f.describedby}
+                autocomplete="off"
+                bind:value={fetchLanguage}
+              />
+            {/snippet}
+          </Field>
+        </div>
+        <div class="form-actions">
+          <Button icon="download" variant="primary" type="submit" disabled={fetching}>Fetch and index</Button>
+        </div>
+        {#if fetchError}<Status>{fetchError}</Status>{/if}
+      </form>
     {/if}
   {:else}
     <p class="muted">
@@ -247,7 +281,11 @@
           />
         {/snippet}
       </Field>
-      <Field label="Access token" help="Stored encrypted and never shown again." error={linkError.field === 'token' ? linkError.text : ''}>
+      <Field
+        label="Access token"
+        help="Stored encrypted and never shown again."
+        error={linkError.field === 'token' ? linkError.text : ''}
+      >
         {#snippet children(f)}
           <input
             class="input"

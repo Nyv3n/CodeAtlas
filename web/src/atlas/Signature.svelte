@@ -17,6 +17,8 @@
 <span class="row">
   {#if fqn}<a href={entryHref(fqn)}><code>{signature}</code></a>{:else}<code>{signature}</code>{/if}
   {#if deprecated}
-    <Badge tone="warning" icon="triangle-alert" title={typeof deprecated === 'string' ? deprecated : undefined}>deprecated</Badge>
+    <Badge tone="warning" icon="triangle-alert" title={typeof deprecated === 'string' ? deprecated : undefined}>
+      deprecated
+    </Badge>
   {/if}
 </span>

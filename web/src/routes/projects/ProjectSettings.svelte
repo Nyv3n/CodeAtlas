@@ -65,12 +65,25 @@
       <div class="form-grid">
         <Field label="Name" help="1 to 80 characters." error={field === 'name' ? formError : undefined}>
           {#snippet children(f)}
-            <input class="input" id={f.id} aria-describedby={f.describedby} aria-invalid={f.invalid} autocomplete="off" bind:value={name} />
+            <input
+              class="input"
+              id={f.id}
+              aria-describedby={f.describedby}
+              aria-invalid={f.invalid}
+              autocomplete="off"
+              bind:value={name}
+            />
           {/snippet}
         </Field>
         <Field label="Language" error={field === 'language' ? formError : undefined}>
           {#snippet children(f)}
-            <select class="input" id={f.id} aria-describedby={f.describedby} aria-invalid={f.invalid} bind:value={language}>
+            <select
+              class="input"
+              id={f.id}
+              aria-describedby={f.describedby}
+              aria-invalid={f.invalid}
+              bind:value={language}
+            >
               {#each languages as l (l.id)}<option value={l.id}>{l.label}</option>{/each}
             </select>
           {/snippet}
@@ -81,7 +94,13 @@
           error={field === 'language_version' ? formError : undefined}
         >
           {#snippet children(f)}
-            <input class="input input-narrow" id={f.id} aria-describedby={f.describedby} aria-invalid={f.invalid} bind:value={version} />
+            <input
+              class="input input-narrow"
+              id={f.id}
+              aria-describedby={f.describedby}
+              aria-invalid={f.invalid}
+              bind:value={version}
+            />
           {/snippet}
         </Field>
       </div>

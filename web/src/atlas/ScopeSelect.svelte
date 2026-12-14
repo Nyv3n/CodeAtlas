@@ -33,7 +33,13 @@
 
 <div class="field scope-select">
   <label class="field-label" for={id}>View</label>
-  <select class="input" {id} value={view.project === null ? '' : String(view.project)} onchange={choose} aria-describedby={error ? `${id}-error` : undefined}>
+  <select
+    class="input"
+    {id}
+    value={view.project === null ? '' : String(view.project)}
+    onchange={choose}
+    aria-describedby={error ? `${id}-error` : undefined}
+  >
     <option value="">Everything I can read</option>
     {#each projects as p (p.id)}
       <option value={String(p.id)}>Project {p.name}</option>

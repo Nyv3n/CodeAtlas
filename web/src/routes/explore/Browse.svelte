@@ -97,7 +97,11 @@
                       <td data-label="Members" class="num">{t.members}</td>
                       <td data-label="Release" class="mono">{t.library}</td>
                       <td data-label="Deprecation">
-                        {#if t.deprecated}<Badge tone="warning" icon="triangle-alert">deprecated</Badge>{:else}<span class="muted">no</span>{/if}
+                        {#if t.deprecated}<Badge tone="warning" icon="triangle-alert">deprecated</Badge>{:else}<span
+                            class="muted"
+                          >
+                            no
+                          </span>{/if}
                       </td>
                     </tr>
                   {/each}

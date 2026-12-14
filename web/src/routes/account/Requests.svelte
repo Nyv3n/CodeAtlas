@@ -82,7 +82,9 @@
                 {#if r.error}<Badge tone="danger" icon="circle-alert">error</Badge> <span class="muted">{r.error}</span>
                 {:else if r.verdict}<Badge>{r.verdict}</Badge>{/if}
               </td>
-              <td data-label="Best similarity" class="num">{r.best_similarity === null ? '–' : r.best_similarity.toFixed(2)}</td>
+              <td data-label="Best similarity" class="num">
+                {r.best_similarity === null ? '–' : r.best_similarity.toFixed(2)}
+              </td>
               <td data-label="Duration" class="num nowrap">{r.ms} ms</td>
             </tr>
           {/each}

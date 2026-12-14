@@ -3,7 +3,16 @@
   // explained: its rank in every ranker and the factors that changed its score. Changing the view searches again.
   import { Badge, Button, Empty, Field, Icon, PageHead, Skeleton, Status, Tag } from '@webmcp-kit/ui';
   import ExploreHead from '../../atlas/ExploreHead.svelte';
-  import { browseHref, entryHref, marked, problemText, projectBody, words, type ScopeView, type ToolError } from '../../atlas/explore';
+  import {
+    browseHref,
+    entryHref,
+    marked,
+    problemText,
+    projectBody,
+    words,
+    type ScopeView,
+    type ToolError,
+  } from '../../atlas/explore';
   import type { PageProps } from '../../lib/page';
   import { api } from '../../lib/session';
   import { withView } from '../../lib/view.svelte';
@@ -37,7 +46,18 @@
   let props: PageProps = $props();
   $effect(() => void props);
 
-  const kinds = ['type', 'class', 'interface', 'enum', 'record', 'annotation', 'struct', 'constructor', 'method', 'field'];
+  const kinds = [
+    'type',
+    'class',
+    'interface',
+    'enum',
+    'record',
+    'annotation',
+    'struct',
+    'constructor',
+    'method',
+    'field',
+  ];
 
   let scope = $state<ScopeView | null>(null);
   let query = $state('');
@@ -109,12 +129,14 @@
     chosen = on ? [...chosen, name] : chosen.filter((c) => c !== name);
   }
 
-  const tone = (m: string | undefined) => (m === 'strong' ? 'success' : m === 'related' ? 'info' : m === 'weak' ? 'warning' : 'neutral');
+  const tone = (m: string | undefined) =>
+    m === 'strong' ? 'success' : m === 'related' ? 'info' : m === 'weak' ? 'warning' : 'neutral';
 </script>
 
 <ExploreHead current="search" {onview} />
 <PageHead title="Search">
-  {#snippet lead()}Find code in the libraries of the view, the way agents do, and see why each result ranks where it does.{/snippet}
+  {#snippet lead()}Find code in the libraries of the view, the way agents do, and see why each result ranks where it
+    does.{/snippet}
 </PageHead>
 
 <div class="page-body stack-lg">
@@ -129,7 +151,8 @@
       <div class="collapse-body form-grid">
         <Field label="Code sketch" help="Optional code you would write; it is matched by meaning.">
           {#snippet children(f)}
-            <textarea class="input mono" rows="4" id={f.id} aria-describedby={f.describedby} bind:value={code}></textarea>
+            <textarea class="input mono" rows="4" id={f.id} aria-describedby={f.describedby} bind:value={code}
+            ></textarea>
           {/snippet}
         </Field>
         <Field label="Signature shape" help="Optional, e.g. (String) -> Text">
@@ -163,7 +186,11 @@
             <legend>Libraries</legend>
             {#each scope.libraries as l (l.name)}
               <label class="chip">
-                <input type="checkbox" checked={chosen.includes(l.name)} onchange={(e) => toggleLibrary(l.name, e.currentTarget.checked)} />{l.name}
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(l.name)}
+                  onchange={(e) => toggleLibrary(l.name, e.currentTarget.checked)}
+                />{l.name}
               </label>
             {/each}
           </fieldset>
@@ -187,29 +214,43 @@
     {:else}
       {#if answer.nothing_similar}
         <Status kind="warning">
-          Nothing similar: even the best result is only a weak match{answer.best_similarity !== null ? ` (similarity ${answer.best_similarity})` : ''}.
-          What you look for may not be in this view.
+          Nothing similar: even the best result is only a weak match{answer.best_similarity !== null
+            ? ` (similarity ${answer.best_similarity})`
+            : ''}. What you look for may not be in this view.
         </Status>
       {/if}
       <section class="stack" aria-label="Results">
         {#each answer.results as r, i (r.fqn + i)}
-          {@const x = answer.explain[i]?.fqn === r.fqn ? answer.explain[i] : answer.explain.find((e) => e.fqn === r.fqn)}
+          {@const x =
+            answer.explain[i]?.fqn === r.fqn ? answer.explain[i] : answer.explain.find((e) => e.fqn === r.fqn)}
           <article class="panel stack-sm">
             <div class="row">
               <Tag>#{i + 1}</Tag>
-              <a href={entryHref(r.fqn)}><code>{#each marked(r.signature, asked) as p, j (j)}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</code></a>
+              <a href={entryHref(r.fqn)}>
+                <code>
+                  {#each marked(r.signature, asked) as p, j (j)}{#if p.hit}<mark>
+                        {p.text}
+                      </mark>{:else}{p.text}{/if}{/each}
+                </code>
+              </a>
               {#if r.deprecated}<Badge tone="warning" icon="triangle-alert">deprecated</Badge>{/if}
             </div>
             <div class="mono muted">{r.fqn}</div>
             <p>
-              {#if r.doc}{#each marked(r.doc, asked) as p, j (j)}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}
+              {#if r.doc}{#each marked(r.doc, asked) as p, j (j)}{#if p.hit}<mark>
+                      {p.text}
+                    </mark>{:else}{p.text}{/if}{/each}
               {:else}<span class="muted">No documentation.</span>{/if}
             </p>
             <dl class="row">
-              {#if r.match}<dt class="muted">Match</dt><dd><Badge tone={tone(r.match)}>{r.match}</Badge></dd>{/if}
-              {#if r.similarity !== undefined}<dt class="muted">Similarity</dt><dd class="num">{r.similarity}</dd>{/if}
-              <dt class="muted">Library</dt><dd><Tag icon="library">{r.library}</Tag></dd>
-              <dt class="muted">Kind</dt><dd>{r.kind}</dd>
+              {#if r.match}<dt class="muted">Match</dt>
+                <dd><Badge tone={tone(r.match)}>{r.match}</Badge></dd>{/if}
+              {#if r.similarity !== undefined}<dt class="muted">Similarity</dt>
+                <dd class="num">{r.similarity}</dd>{/if}
+              <dt class="muted">Library</dt>
+              <dd><Tag icon="library">{r.library}</Tag></dd>
+              <dt class="muted">Kind</dt>
+              <dd>{r.kind}</dd>
             </dl>
             {#if x}
               <details class="collapse">
@@ -222,7 +263,9 @@
                         <caption class="sr-only">Rank in each ranker</caption>
                         <thead><tr><th scope="col">Ranker</th><th scope="col">Rank</th></tr></thead>
                         <tbody>
-                          {#each Object.entries(x.ranks) as [k, v] (k)}<tr><th scope="row">{k}</th><td class="num">{v}</td></tr>{/each}
+                          {#each Object.entries(x.ranks) as [k, v] (k)}<tr>
+                              <th scope="row">{k}</th><td class="num">{v}</td>
+                            </tr>{/each}
                         </tbody>
                       </table>
                     </div>
@@ -231,7 +274,9 @@
                         <caption class="sr-only">Factors that changed the score</caption>
                         <thead><tr><th scope="col">Factor</th><th scope="col">Multiplier</th></tr></thead>
                         <tbody>
-                          {#each Object.entries(x.factors) as [k, v] (k)}<tr><th scope="row">{k}</th><td class="num">{v}</td></tr>{:else}
+                          {#each Object.entries(x.factors) as [k, v] (k)}<tr>
+                              <th scope="row">{k}</th><td class="num">{v}</td>
+                            </tr>{:else}
                             <tr><td colspan="2" class="muted">No factor changed the score.</td></tr>
                           {/each}
                         </tbody>

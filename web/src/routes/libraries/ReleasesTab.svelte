@@ -2,7 +2,15 @@
   // Tab Releases: the indexed releases; maintainers correct a language version or delete a release.
   import { Button, Dialog, Empty, Field, Time, confirmAction, href, hrefQuery, toast } from '@webmcp-kit/ui';
   import { api } from '../../lib/session';
-  import { channelText, formError, iso, languageVersionText, problemText, type LibraryView, type Release } from './library';
+  import {
+    channelText,
+    formError,
+    iso,
+    languageVersionText,
+    problemText,
+    type LibraryView,
+    type Release,
+  } from './library';
 
   let { lib, reload }: { lib: LibraryView; reload: () => Promise<void> } = $props();
 
@@ -25,7 +33,9 @@
     busy = true;
     error = { field: '', text: '' };
     try {
-      await api.patch(`/libraries/${lib.id}/releases/${encodeURIComponent(r.version)}`, { language_version: value.trim() });
+      await api.patch(`/libraries/${lib.id}/releases/${encodeURIComponent(r.version)}`, {
+        language_version: value.trim(),
+      });
       editing = null;
       toast(`Language version of ${r.version} set to ${value.trim()}.`);
       await reload();
@@ -92,12 +102,18 @@
             <td data-label="Entries" class="num">{r.entries}</td>
             <td data-label="Language version">{languageVersionText(r)}</td>
             <td data-label="Came in by">{channelText(r)}</td>
-            <td data-label="Indexed" class="muted">{#if r.indexed_at}<Time iso={iso(r.indexed_at)} />{:else}not yet{/if}</td>
+            <td data-label="Indexed" class="muted">
+              {#if r.indexed_at}<Time iso={iso(r.indexed_at)} />{:else}not yet{/if}
+            </td>
             {#if lib.can_maintain}
               <td class="actions">
                 <div class="row-actions">
-                  <Button icon="pencil" size="sm" onclick={() => openEdit(r)}>Set language version <span class="sr-only">of {r.version}</span></Button>
-                  <Button icon="trash-2" size="sm" variant="danger" onclick={() => remove(r)}>Delete <span class="sr-only">{r.version}</span></Button>
+                  <Button icon="pencil" size="sm" onclick={() => openEdit(r)}>
+                    Set language version <span class="sr-only">of {r.version}</span>
+                  </Button>
+                  <Button icon="trash-2" size="sm" variant="danger" onclick={() => remove(r)}>
+                    Delete <span class="sr-only">{r.version}</span>
+                  </Button>
                 </div>
               </td>
             {/if}
@@ -114,7 +130,15 @@
       <p>Release <strong class="mono">{editing.version}</strong> of {lib.name}.</p>
       <Field label="Language version" help="For example 8, 17 or 21 for Java; 10 or 12 for C#." error={error.text}>
         {#snippet children(f)}
-          <input class="input input-narrow" id={f.id} aria-describedby={f.describedby} aria-invalid={f.invalid} autocomplete="off" required bind:value />
+          <input
+            class="input input-narrow"
+            id={f.id}
+            aria-describedby={f.describedby}
+            aria-invalid={f.invalid}
+            autocomplete="off"
+            required
+            bind:value
+          />
         {/snippet}
       </Field>
     </form>

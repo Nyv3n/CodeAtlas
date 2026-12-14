@@ -192,7 +192,10 @@
             <h2 id="elsewhere">Where it exists</h2>
             <ul class="list">
               {#each missing.history as h, i (i)}
-                <li><Tag icon="library">{h.library}</Tag> <code>{h.signature}</code> <span class="muted">in {h.in_versions}</span></li>
+                <li>
+                  <Tag icon="library">{h.library}</Tag> <code>{h.signature}</code>
+                  <span class="muted">in {h.in_versions}</span>
+                </li>
               {/each}
             </ul>
           </section>
@@ -212,11 +215,16 @@
             <section class="stack-sm" aria-label="Declaration">
               <pre><code>{outline.declaration}</code></pre>
               <dl class="row">
-                <dt class="muted">Release</dt><dd><Tag icon="library">{outline.library}</Tag></dd>
-                {#if outline.language}<dt class="muted">Language</dt><dd>{outline.language}</dd>{/if}
-                <dt class="muted">File</dt><dd class="mono">{outline.location}</dd>
-                {#if outline.in_versions}<dt class="muted">In releases</dt><dd>{outline.in_versions}</dd>{/if}
-                {#if typeof outline.deprecated === 'string'}<dt class="muted">Deprecated</dt><dd>{outline.deprecated}</dd>{/if}
+                <dt class="muted">Release</dt>
+                <dd><Tag icon="library">{outline.library}</Tag></dd>
+                {#if outline.language}<dt class="muted">Language</dt>
+                  <dd>{outline.language}</dd>{/if}
+                <dt class="muted">File</dt>
+                <dd class="mono">{outline.location}</dd>
+                {#if outline.in_versions}<dt class="muted">In releases</dt>
+                  <dd>{outline.in_versions}</dd>{/if}
+                {#if typeof outline.deprecated === 'string'}<dt class="muted">Deprecated</dt>
+                  <dd>{outline.deprecated}</dd>{/if}
               </dl>
               <div class="copy-block">
                 <pre><code>{outline.import}</code></pre>
@@ -245,7 +253,13 @@
                   <ul class="list">
                     {#each lines as line (line)}
                       {@const s = stripDeprecated(line)}
-                      <li><Signature signature={s.signature} deprecated={s.deprecated} fqn={`${outline.fqn}#${memberName(s.signature)}`} /></li>
+                      <li>
+                        <Signature
+                          signature={s.signature}
+                          deprecated={s.deprecated}
+                          fqn={`${outline.fqn}#${memberName(s.signature)}`}
+                        />
+                      </li>
                     {/each}
                   </ul>
                 </section>
@@ -266,7 +280,10 @@
                 <h2 id="annotated-h">Declarations using it ({outline.annotated_declarations.length})</h2>
                 <ul class="list">
                   {#each outline.annotated_declarations as d (d.fqn + d.location)}
-                    <li><a class="mono" href={entryHref(d.fqn)}>{d.fqn}</a> <span class="muted">{d.kind}, {d.location}</span></li>
+                    <li>
+                      <a class="mono" href={entryHref(d.fqn)}>{d.fqn}</a>
+                      <span class="muted">{d.kind}, {d.location}</span>
+                    </li>
                   {/each}
                 </ul>
               </section>
@@ -283,16 +300,27 @@
                 {#if member.overloads.length > 1}<h2>Overload {i + 1}</h2>{/if}
                 <pre><code>{o.signature}</code></pre>
                 <dl class="row">
-                  <dt class="muted">Release</dt><dd><Tag icon="library">{o.library}</Tag></dd>
-                  {#if o.language}<dt class="muted">Language</dt><dd>{o.language}</dd>{/if}
-                  <dt class="muted">File</dt><dd class="mono">{o.location}</dd>
-                  {#if o.in_versions}<dt class="muted">In releases</dt><dd>{o.in_versions}</dd>{/if}
-                  {#if o.call_as}<dt class="muted">Call as</dt><dd class="mono">{o.call_as}</dd>{/if}
-                  {#if o.throws?.length}<dt class="muted">Throws</dt><dd class="mono">{o.throws.join(', ')}</dd>{/if}
-                  {#if o.used_in_codebase !== undefined}<dt class="muted">Uses in indexed code</dt><dd class="num">{o.used_in_codebase}</dd>{/if}
+                  <dt class="muted">Release</dt>
+                  <dd><Tag icon="library">{o.library}</Tag></dd>
+                  {#if o.language}<dt class="muted">Language</dt>
+                    <dd>{o.language}</dd>{/if}
+                  <dt class="muted">File</dt>
+                  <dd class="mono">{o.location}</dd>
+                  {#if o.in_versions}<dt class="muted">In releases</dt>
+                    <dd>{o.in_versions}</dd>{/if}
+                  {#if o.call_as}<dt class="muted">Call as</dt>
+                    <dd class="mono">{o.call_as}</dd>{/if}
+                  {#if o.throws?.length}<dt class="muted">Throws</dt>
+                    <dd class="mono">{o.throws.join(', ')}</dd>{/if}
+                  {#if o.used_in_codebase !== undefined}<dt class="muted">Uses in indexed code</dt>
+                    <dd class="num">{o.used_in_codebase}</dd>{/if}
                   {#if o.deprecated}
                     <dt class="muted">Deprecation</dt>
-                    <dd><Badge tone="warning" icon="triangle-alert">deprecated</Badge>{typeof o.deprecated === 'string' ? ` ${o.deprecated}` : ''}</dd>
+                    <dd>
+                      <Badge tone="warning" icon="triangle-alert">deprecated</Badge>{typeof o.deprecated === 'string'
+                        ? ` ${o.deprecated}`
+                        : ''}
+                    </dd>
                   {/if}
                 </dl>
                 {#if o.import}
