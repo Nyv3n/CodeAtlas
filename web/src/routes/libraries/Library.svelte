@@ -37,7 +37,8 @@
     if (!lib) return [];
     const t = (tab: string, label: string, icon: IconName) => ({ id: tab, label, icon, href: hrefQuery(['libraries', String(lib?.id)], { tab }) });
     const items = [t('releases', 'Releases', 'tag')];
-    if (lib.can_maintain) items.push(t('index', 'Index a release', 'upload'));
+    // managers who may not index (administrators of a global library) still link the repository here
+    if (lib.can_maintain || lib.can_manage) items.push(t('index', 'Index a release', 'upload'));
     if (lib.can_manage) items.push(t('access', 'Access', 'users'), t('manage', 'Manage', 'settings'));
     return items;
   });

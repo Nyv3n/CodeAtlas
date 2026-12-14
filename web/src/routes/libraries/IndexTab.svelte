@@ -129,6 +129,7 @@
   const stateText: Record<string, string> = { token_missing: 'token missing', failed: 'last fetch failed' };
 </script>
 
+{#if lib.can_maintain}
 <section class="stack" aria-labelledby="{uid}-upload">
   <h2 id="{uid}-upload">Archive upload</h2>
   <form class="stack" aria-labelledby="{uid}-upload" onsubmit={upload}>
@@ -164,6 +165,8 @@
   </form>
 </section>
 
+{/if}
+
 <section class="stack" aria-labelledby="{uid}-git">
   <div class="section-head">
     <h2 id="{uid}-git">Git repository</h2>
@@ -190,6 +193,7 @@
         Not fetched yet.
       {/if}
     </p>
+    {#if lib.can_maintain}
     <form class="stack" aria-label="Fetch from the repository" onsubmit={fetchRef}>
       <div class="form-grid">
         <Field label="Tag, branch or commit">
@@ -213,6 +217,7 @@
       </div>
       {#if fetchError}<Status>{fetchError}</Status>{/if}
     </form>
+    {/if}
   {:else}
     <p class="muted">
       No repository is linked.
