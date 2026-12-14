@@ -300,7 +300,7 @@ func (s Seeder) member(ctx context.Context, email string) (domain.Member, error)
 	if err := s.A.DB.R.QueryRowContext(ctx, "SELECT id FROM account WHERE email = ?", email).Scan(&id); err != nil {
 		return domain.Member{}, fmt.Errorf("app: no account for %s: %w", email, err)
 	}
-	return s.A.creds.Catalog.Member(ctx, id)
+	return s.A.creds.Member(ctx, id)
 }
 
 // AppCredential issues an indexing token (for every library the person may index) to the account with email.
