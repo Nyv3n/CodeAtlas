@@ -13,20 +13,4 @@ export function start(): Promise<void> {
   return loadSession(api);
 }
 
-// The kit's sign-in routes live at the site root (POST /auth/logout), not under /api/v1.
-const auth = createClient({
-  base: '',
-  onUnauthorized: () => clearSession(),
-  csrf: () => session.csrfToken,
-});
-
-/**
- * signOut ends the session on the server, then forgets it here. When the server does not confirm, the person
- * stays signed in (the session cookie is still valid) and the error is thrown to the caller.
- */
-export async function signOut(): Promise<void> {
-  await auth.post('/auth/logout');
-  clearSession();
-}
-
 export { session };

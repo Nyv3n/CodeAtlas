@@ -8,8 +8,6 @@
     Skeleton,
     SignInCard,
     Tabs,
-    errorText,
-    toast,
   } from '@webmcp-kit/ui';
   import { href, matchRoute } from '@webmcp-kit/ui/lib/router';
   import type { Component } from 'svelte';
@@ -17,7 +15,7 @@
   import { lead, logo, productName } from './brand';
   import type { PageProps } from './lib/page';
   import { adminPages, nav, navOf, routes } from './lib/routes';
-  import { session, signOut, start } from './lib/session';
+  import { session, start } from './lib/session';
   import Account from './routes/account/Account.svelte';
   import Authorize from './routes/account/Authorize.svelte';
   import Device from './routes/account/Device.svelte';
@@ -86,14 +84,6 @@
     else if (!account) document.title = `Sign in · ${productName}`;
   });
 
-  async function signOutOrSay(): Promise<void> {
-    try {
-      await signOut();
-    } catch (err) {
-      toast(`We could not sign you out: ${errorText(err)} You are still signed in; try again.`, 'error');
-    }
-  }
-
   void start();
 </script>
 
@@ -110,7 +100,7 @@
     account={{ name: account.name, email: account.email, admin: account.admin }}
     adminMenu={adminPages.map(({ label, icon, href }) => ({ label, icon, href }))}
     {routeKey}
-    onsignout={() => void signOutOrSay()}
+    onsignedout={() => (location.hash = '#/')}
   >
     {#snippet accountMenu(close)}
       <a
