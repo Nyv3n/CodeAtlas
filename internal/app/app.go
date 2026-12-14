@@ -30,6 +30,10 @@ import (
 	"github.com/Nyv3n/webmcp-kit/templates"
 	"github.com/Nyv3n/webmcp-kit/webassets"
 
+	"codeatlas/internal/domain"
+	"codeatlas/internal/embed"
+	"codeatlas/internal/index"
+	"codeatlas/internal/search"
 	"codeatlas/internal/service"
 	"codeatlas/internal/settings"
 	"codeatlas/internal/storage/sqlite"
@@ -71,6 +75,8 @@ type Options struct {
 	Ready []func(context.Context) error
 	// Now is the clock (default time.Now).
 	Now func() time.Time
+	// Embedder embeds entries and requests (nil: keyword and signature ranking only).
+	Embedder embed.Embedder
 }
 
 // App is the wired service.
@@ -173,7 +179,16 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	rest.RegisterFallback(mux)
 	oauth.Routes(mux)
 	oauth.API(mux, handlers.OAuthCaller)
-	httpx.Handle(mux, atlasmcp.Pattern, atlasmcp.Handler(base, atlasmcp.NewServer, handlers.MCPVerify))
+	retrieval := &service.Retrieval{St: atlas, Engine: search.New(a.DB.R, o.Embedder),
+		Index: index.DB{Tx: a.DB, R: a.DB.R}, Emb: o.Embedder, Limits: c.Limits, Now: o.Now,
+		Scope: func(ctx context.Context, m domain.Member, project int64) (search.Scope, error) {
+			if project == 0 {
+				return atlas.ReadableScope(ctx, m)
+			}
+			return atlas.ProjectScope(ctx, m, project)
+		}}
+	mcpSrv := &atlasmcp.Server{R: retrieval, PublicURL: base, Limits: c.Limits, Display: index.Display, Verify: handlers.MCPVerify}
+	httpx.Handle(mux, atlasmcp.Pattern, mcpSrv.Handler())
 	shell := web.Handler(o.Web)
 	httpx.Handle(mux, "GET /{$}", shell)
 	httpx.Handle(mux, "GET /assets/", shell)

@@ -188,7 +188,11 @@ func serve(logw io.Writer) error {
 		model = nil
 		defer func() { _ = emb.Close() }()
 	}
-	a, err := app.Build(ctx, c, app.Options{Log: logw, Web: webui.FS(),
+	var embedder embed.Embedder
+	if emb != nil {
+		embedder = emb
+	}
+	a, err := app.Build(ctx, c, app.Options{Log: logw, Web: webui.FS(), Embedder: embedder,
 		Ready: []func(context.Context) error{func(context.Context) error { return model }}})
 	if err != nil {
 		return err
