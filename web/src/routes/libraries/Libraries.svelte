@@ -3,15 +3,8 @@
   import { Badge, Button, Dialog, Empty, Field, PageHead, Skeleton, Status, Tag, href, toast } from '@webmcp-kit/ui';
   import type { PageProps } from '../../lib/page';
   import { api } from '../../lib/session';
-  import {
-    accessLabel,
-    formError,
-    languageLabel,
-    languages,
-    problemText,
-    type LibraryView,
-    type Page,
-  } from './library';
+  import { catalog, loadLanguages, parserNote } from '../../atlas/languages.svelte';
+  import { accessLabel, formError, languageLabel, problemText, type LibraryView, type Page } from './library';
 
   let props: PageProps = $props();
   $effect(() => void props);
@@ -43,15 +36,18 @@
   const formId = $props.id();
   let creating = $state(false);
   let name = $state('');
-  let language = $state('java');
+  let language = $state('');
   let busy = $state(false);
   let error = $state({ field: '', text: '' });
 
   function openCreate() {
     name = '';
-    language = 'java';
+    language = catalog.items[0]?.id ?? '';
     error = { field: '', text: '' };
     creating = true;
+    loadLanguages()
+      .then((l) => (language = l.some((x) => x.id === language) ? language : (l[0]?.id ?? language)))
+      .catch((e: unknown) => (error = { field: '', text: problemText(e) }));
   }
 
   async function create(e: SubmitEvent) {
@@ -161,10 +157,11 @@
             aria-invalid={f.invalid}
             bind:value={language}
           >
-            {#each languages as l (l.value)}<option value={l.value}>{l.label}</option>{/each}
+            {#each catalog.items as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
           </select>
         {/snippet}
       </Field>
+      <p class="muted">{parserNote}</p>
       <p class="muted">You become its owner; it starts private.</p>
       {#if error.text && !error.field}<Status>{error.text}</Status>{/if}
     </form>

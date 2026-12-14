@@ -3,7 +3,9 @@
   import { Button, Dialog, Empty, Field, PageHead, Skeleton, Status, Tag, href, toast } from '@webmcp-kit/ui';
   import type { PageProps } from '../../lib/page';
   import { api } from '../../lib/session';
-  import { all, languageLabel, languages, problemField, problemText, type Project } from './project';
+  import VersionSelect from '../../atlas/VersionSelect.svelte';
+  import { catalog, loadLanguages, parserNote } from '../../atlas/languages.svelte';
+  import { all, languageLabel, problemField, problemText, type Project } from './project';
 
   let props: PageProps = $props();
   $effect(() => void props);
@@ -22,7 +24,7 @@
 
   let creating = $state(false);
   let name = $state('');
-  let language = $state('java');
+  let language = $state('');
   let version = $state('');
   let formError = $state('');
   let field = $state('');
@@ -30,24 +32,28 @@
 
   function openNew() {
     name = '';
-    language = 'java';
+    language = catalog.items[0]?.id ?? '';
     version = '';
     formError = '';
     field = '';
     creating = true;
+    loadLanguages()
+      .then((l) => (language ||= l[0]?.id ?? ''))
+      .catch((e: unknown) => (formError = problemText(e)));
   }
 
   async function create(e?: SubmitEvent) {
     e?.preventDefault();
+    if (!version) {
+      field = 'language_version';
+      formError = 'Pick a language version: releases built for it or an older one are used.';
+      return;
+    }
     busy = true;
     formError = '';
     field = '';
     try {
-      const p = await api.post<Project>('/projects', {
-        name: name.trim(),
-        language,
-        language_version: version.trim() === '' ? null : version.trim(),
-      });
+      const p = await api.post<Project>('/projects', { name: name.trim(), language, language_version: version });
       creating = false;
       toast(`Project ${p.name} was created.`);
       window.location.hash = href('projects', String(p.id));
@@ -141,25 +147,20 @@
             aria-invalid={f.invalid}
             bind:value={language}
           >
-            {#each languages as l (l.id)}<option value={l.id}>{l.label}</option>{/each}
+            {#each catalog.items as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
           </select>
         {/snippet}
       </Field>
       <Field
-        label="Language version (optional)"
-        help="Releases that fit this version are preferred, for example 17."
+        label="Language version"
+        help="Releases built for this version or an older one are used; newer ones are not."
         error={field === 'language_version' ? formError : undefined}
       >
         {#snippet children(f)}
-          <input
-            class="input input-narrow"
-            id={f.id}
-            aria-describedby={f.describedby}
-            aria-invalid={f.invalid}
-            bind:value={version}
-          />
+          <VersionSelect id={f.id} describedby={f.describedby} invalid={f.invalid} {language} bind:value={version} />
         {/snippet}
       </Field>
+      <p class="muted">{parserNote}</p>
       {#if formError && !['name', 'language', 'language_version'].includes(field)}<Status>{formError}</Status>{/if}
     </form>
     {#snippet actions()}

@@ -97,6 +97,9 @@ type ProjectLibraryView struct {
 	LibraryID int64   `json:"library_id,omitempty"`
 	Name      string  `json:"name,omitempty"`
 	Language  string  `json:"language,omitempty"`
+	// LanguageMismatch marks a library of another language than the project's, added before projects were limited
+	// to their own language: it stays until the owner removes it.
+	LanguageMismatch bool `json:"language_mismatch,omitempty"`
 }
 
 // ProjectView is a project as the caller sees it; members only for its owner.
@@ -145,6 +148,7 @@ func (p *Projects) view(ctx context.Context, m domain.Member, pr domain.ProjectI
 		lv := ProjectLibraryView{Alias: l.Alias, Pinned: l.Pinned}
 		if m.Active() && readable[l.LibraryID] {
 			lv.Available, lv.LibraryID, lv.Name, lv.Language = true, l.LibraryID, l.Name, l.Language
+			lv.LanguageMismatch = l.Language != pr.Language
 		}
 		v.Libraries = append(v.Libraries, lv)
 	}
@@ -230,10 +234,9 @@ func languageFields(language string, lv *string) (string, *string, error) {
 	if lv == nil || *lv == "" {
 		return lang, nil, nil
 	}
-	canon, ok := index.Canonical(lang, *lv)
-	if !ok {
-		return "", nil, invalid("language_version", "language-version-format", *lv,
-			"Not a "+index.Display(lang, "")+" language version.", "for example 17 or 21, or leave it out")
+	canon, err := catalogVersion(lang, *lv)
+	if err != nil {
+		return "", nil, err
 	}
 	return lang, &canon, nil
 }
@@ -302,6 +305,11 @@ func (p *Projects) Update(ctx context.Context, m domain.Member, id int64, u Upda
 	if err != nil {
 		return ProjectView{}, err
 	}
+	if lang != pr.Language {
+		if err := p.languageMatches(ctx, pr, lang); err != nil {
+			return ProjectView{}, err
+		}
+	}
 	err = p.St.InTx(ctx, func(tx *sql.Tx) error {
 		if err := p.St.UpdateProject(ctx, tx, id, n, lang, canon); err != nil {
 			return err
@@ -315,6 +323,27 @@ func (p *Projects) Update(ctx context.Context, m domain.Member, id int64, u Upda
 		return ProjectView{}, err
 	}
 	return p.Get(ctx, m, id)
+}
+
+// languageMatches refuses switching a project to lang while it uses libraries of its current language.
+func (p *Projects) languageMatches(ctx context.Context, pr domain.ProjectInfo, lang string) error {
+	libs, err := p.St.ProjectLibraries(ctx, pr.ID)
+	if err != nil {
+		return err
+	}
+	var other []string
+	for _, l := range libs {
+		if l.Language != lang {
+			other = append(other, l.Name)
+		}
+	}
+	if len(other) == 0 {
+		return nil
+	}
+	return invalid("language", "language-match", lang,
+		pr.Name+" uses "+index.Display(pr.Language, "")+" libraries ("+strings.Join(other, ", ")+
+			"): a project uses only libraries of its own language.",
+		"remove them first, or create a new "+index.Display(lang, "")+" project")
 }
 
 // Delete removes a project with its working copies, sharing and connection credentials (owner).
@@ -333,12 +362,19 @@ func (p *Projects) Delete(ctx context.Context, m domain.Member, id int64) error 
 // PutLibrary adds a library the owner may read to a project, or changes its alias (default: the library's name or
 // its current alias) and pinned version (a ready release; empty: none).
 func (p *Projects) PutLibrary(ctx context.Context, m domain.Member, id, library int64, alias, pinned string) (ProjectView, error) {
-	if _, err := p.ownProject(ctx, m, id); err != nil {
+	pr, err := p.ownProject(ctx, m, id)
+	if err != nil {
 		return ProjectView{}, err
 	}
 	li, _, err := p.readable(ctx, m, library)
 	if err != nil {
 		return ProjectView{}, err
+	}
+	if li.Language != pr.Language {
+		return ProjectView{}, invalid("library", "language-match", li.Name,
+			pr.Name+" is a "+index.Display(pr.Language, "")+" project and "+li.Name+" is a "+index.Display(li.Language, "")+
+				" library: a project uses only libraries of its own language.",
+			"add a "+index.Display(pr.Language, "")+" library, or use a "+index.Display(li.Language, "")+" project for "+li.Name)
 	}
 	if alias == "" {
 		if alias, err = p.St.ProjectLibraryAlias(ctx, id, library); err != nil {

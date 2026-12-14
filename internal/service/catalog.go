@@ -265,6 +265,24 @@ func Language(v string) (string, error) {
 	return lang, nil
 }
 
+// catalogVersion checks a language version named by a person against the catalog and returns its stored form.
+func catalogVersion(lang, v string) (string, error) {
+	if _, ok := index.Canonical(lang, v); !ok {
+		return "", invalid("language_version", "language-version-format", v,
+			"Not a "+index.Display(lang, "")+" language version.", "pick one from GET /api/v1/languages, for example 17")
+	}
+	canon, ok := index.CatalogVersion(lang, v)
+	if !ok {
+		return "", invalid("language_version", "language-version-catalog", v,
+			index.Display(lang, "")+" versions go from "+index.CatalogRange(lang)+" in CodeAtlas.",
+			"pick one from GET /api/v1/languages")
+	}
+	return canon, nil
+}
+
+// Languages is the catalog of supported languages and their versions.
+func (c *Catalog) Languages() []index.CatalogLanguage { return index.Catalog() }
+
 func nameTaken(name string) *httpx.Error {
 	return &httpx.Error{Code: "conflict", Field: "name", Rule: "name-taken", Value: name,
 		Detail: "The owner already has a library with this name.", Suggestion: "pick another name"}
@@ -381,10 +399,9 @@ func (c *Catalog) SetReleaseLanguageVersion(ctx context.Context, m domain.Member
 	if err != nil {
 		return domain.Release{}, err
 	}
-	canon, ok := index.Canonical(li.Language, lv)
-	if !ok {
-		return domain.Release{}, invalid("language_version", "language-version-format", lv,
-			"Not a "+index.Display(li.Language, "")+" language version.", "for example 17 or 21")
+	canon, err := catalogVersion(li.Language, lv)
+	if err != nil {
+		return domain.Release{}, err
 	}
 	err = c.St.InTx(ctx, func(tx *sql.Tx) error {
 		if err := c.St.SetReleaseLanguageVersion(ctx, tx, id, version, canon); err != nil {

@@ -2,9 +2,12 @@
   // Tab Settings (owner): name, language and language version; Delete project.
   import { Button, Field, Status, confirmAction, href, toast } from '@webmcp-kit/ui';
   import { api } from '../../lib/session';
-  import { languages, problemField, problemText, type Project } from './project';
+  import VersionSelect from '../../atlas/VersionSelect.svelte';
+  import { catalog, loadLanguages, parserNote } from '../../atlas/languages.svelte';
+  import { problemField, problemText, type Project } from './project';
 
   let { project, onchange }: { project: Project; onchange: (p: Project) => void } = $props();
+  void loadLanguages().catch(() => {});
 
   // The form starts from the project as loaded; the page is re-created for another project.
   const initial = (() => project)();
@@ -17,6 +20,11 @@
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
+    if (!version) {
+      field = 'language_version';
+      formError = 'Pick a language version: releases built for it or an older one are used.';
+      return;
+    }
     busy = true;
     formError = '';
     field = '';
@@ -24,7 +32,7 @@
       const p = await api.patch<Project>(`/projects/${project.id}`, {
         name: name.trim(),
         language,
-        language_version: version.trim() === '' ? null : version.trim(),
+        language_version: version,
       });
       onchange(p);
       toast('Settings saved.');
@@ -84,26 +92,21 @@
               aria-invalid={f.invalid}
               bind:value={language}
             >
-              {#each languages as l (l.id)}<option value={l.id}>{l.label}</option>{/each}
+              {#each catalog.items as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
             </select>
           {/snippet}
         </Field>
         <Field
-          label="Language version (optional)"
-          help="Releases that fit this version are preferred; empty: no preference."
+          label="Language version"
+          help="Releases built for this version or an older one are used; newer ones are not."
           error={field === 'language_version' ? formError : undefined}
         >
           {#snippet children(f)}
-            <input
-              class="input input-narrow"
-              id={f.id}
-              aria-describedby={f.describedby}
-              aria-invalid={f.invalid}
-              bind:value={version}
-            />
+            <VersionSelect id={f.id} describedby={f.describedby} invalid={f.invalid} {language} bind:value={version} />
           {/snippet}
         </Field>
       </div>
+      <p class="muted">{parserNote}</p>
       <div class="form-actions">
         <Button icon="check" variant="primary" type="submit" disabled={busy}>Save</Button>
       </div>

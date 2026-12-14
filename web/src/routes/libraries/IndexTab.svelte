@@ -2,6 +2,7 @@
   // Tab Index a release (maintainers): archive upload and fetching a ref of the linked Git repository, both as a job
   // whose line JobLine shows; the owner links, replaces or removes the repository.
   import { Badge, Button, Dialog, Field, Status, Time, confirmAction, toast } from '@webmcp-kit/ui';
+  import VersionSelect from '../../atlas/VersionSelect.svelte';
   import { api } from '../../lib/session';
   import { uploadArchive } from '../../lib/upload';
   import { trackJob } from './jobs.svelte';
@@ -147,13 +148,13 @@
             />
           {/snippet}
         </Field>
-        <Field label="Language version (optional)" help="Detected from the build files when left empty.">
+        <Field label="Language version" help="Detected from the build files unless you pick one.">
           {#snippet children(f)}
-            <input
-              class="input input-narrow"
+            <VersionSelect
               id={f.id}
-              aria-describedby={f.describedby}
-              autocomplete="off"
+              describedby={f.describedby}
+              language={lib.language}
+              empty="Detect from the build files"
               bind:value={uploadLanguage}
             />
           {/snippet}
@@ -234,13 +235,13 @@
               />
             {/snippet}
           </Field>
-          <Field label="Language version (optional)">
+          <Field label="Language version" help="Detected from the build files unless you pick one.">
             {#snippet children(f)}
-              <input
-                class="input input-narrow"
+              <VersionSelect
                 id={f.id}
-                aria-describedby={f.describedby}
-                autocomplete="off"
+                describedby={f.describedby}
+                language={lib.language}
+                empty="Detect from the build files"
                 bind:value={fetchLanguage}
               />
             {/snippet}

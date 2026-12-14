@@ -1,6 +1,7 @@
 <script lang="ts">
   // Tab Libraries: the project's libraries under their aliases. The owner adds, changes and removes them.
   import { Badge, Button, Empty, confirmAction, href, toast } from '@webmcp-kit/ui';
+  import { languageLabel } from '../../atlas/languages.svelte';
   import { api } from '../../lib/session';
   import LibraryDialog from './LibraryDialog.svelte';
   import { problemText, type Project, type ProjectLibrary } from './project';
@@ -74,6 +75,16 @@
               <td data-label="Library">
                 {#if l.available && l.library_id !== undefined}
                   <a href={href('libraries', String(l.library_id))}>{l.name}</a>
+                  {#if l.language_mismatch}
+                    <div>
+                      <Badge tone="warning" icon="triangle-alert">
+                        {languageLabel(l.language ?? '')} library in a {languageLabel(project.language)} project
+                      </Badge>
+                      <span class="muted">
+                        Added before projects took only their own language; remove it to keep the project consistent.
+                      </span>
+                    </div>
+                  {/if}
                 {:else}
                   <span class="muted">not readable by you</span>
                 {/if}

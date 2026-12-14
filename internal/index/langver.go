@@ -18,9 +18,9 @@ import (
 // Every indexed release of a library records the language it is written in (on the library) and the language
 // version it targets (on the release), e.g. a library's 6.9.3 = Java 8. A query can name the language and version
 // the caller builds against. The language is a hard filter; for a library given without a version, the release
-// whose language version is closest to the target without being newer is used (PickRelease); results are ranked
-// with the version distance as a prior (RankFactor): entries for the target count in full, older ones a little
-// less, entries that need a newer language far less.
+// whose language version is closest to the target without being newer is used, and none that is newer (PickRelease);
+// results are ranked with the version distance as a prior (RankFactor): entries for the target count in full, older
+// ones a little less, entries that need a newer language (a pinned release) far less.
 
 var languageAliases = map[string]string{"c#": "csharp", "cs": "csharp", "c-sharp": "csharp", "c sharp": "csharp",
 	"kt": "kotlin", "kts": "kotlin", "js": "javascript", "ts": "typescript", "py": "python", "c++": "cpp",
@@ -135,8 +135,9 @@ func RankFactor(target, lib *float64) float64 {
 }
 
 // PickRelease chooses the release of one library to use for a target language version: the closest version the
-// target can use (among equals the newest release), else one whose version is unknown, else the nearest newer one.
-// Without a target it is the newest release. order sorts releases oldest first; languageVersion reads a release's
+// target can use (among equals the newest release), else one whose version is unknown. A release built for a newer
+// language than the target never fits (a release for version N fits targets N and newer), so a library with only
+// such releases has none to use. Without a target it is the newest release. order sorts releases oldest first; languageVersion reads a release's
 // language version.
 func PickRelease[T any](rows []T, lang string, target *float64, order func(a, b T) int,
 	languageVersion func(T) string) (T, bool) {
@@ -174,14 +175,7 @@ func PickRelease[T any](rows []T, lang string, target *float64, order func(a, b 
 	if fits {
 		return last(func(k known) bool { return k.ok && k.v == best })
 	}
-	if r, ok := last(func(k known) bool { return !k.ok }); ok {
-		return r, true
-	}
-	lowest := math.Inf(1)
-	for _, k := range lv {
-		lowest = min(lowest, k.v)
-	}
-	return last(func(k known) bool { return k.v == lowest })
+	return last(func(k known) bool { return !k.ok })
 }
 
 // Java build-file patterns, in the order they are tried.

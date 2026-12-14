@@ -1,6 +1,7 @@
 <script lang="ts">
   // Tab Releases: the indexed releases; maintainers correct a language version or delete a release.
   import { Button, Dialog, Empty, Field, Time, confirmAction, href, hrefQuery, toast } from '@webmcp-kit/ui';
+  import { languageLabel, loadLanguages, versionsOf } from '../../atlas/languages.svelte';
   import { api } from '../../lib/session';
   import {
     channelText,
@@ -24,7 +25,9 @@
     value = r.language_version ?? '';
     error = { field: '', text: '' };
     editing = r;
+    loadLanguages().catch((e: unknown) => (error = { field: '', text: problemText(e) }));
   }
+  const versions = $derived(versionsOf(lib.language));
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
@@ -128,17 +131,23 @@
   <Dialog open title="Set language version" size="sm" onclose={() => (editing = null)}>
     <form id={formId} class="stack" onsubmit={save}>
       <p>Release <strong class="mono">{editing.version}</strong> of {lib.name}.</p>
-      <Field label="Language version" help="For example 8, 17 or 21 for Java; 10 or 12 for C#." error={error.text}>
+      <Field
+        label="Language version"
+        help="The {languageLabel(lib.language)} version this release is built for; projects on it or newer use it."
+        error={error.text}
+      >
         {#snippet children(f)}
-          <input
+          <select
             class="input input-narrow"
             id={f.id}
             aria-describedby={f.describedby}
             aria-invalid={f.invalid}
-            autocomplete="off"
             required
             bind:value
-          />
+          >
+            {#if value && !versions.includes(value)}<option {value}>{value} (detected, not in the list)</option>{/if}
+            {#each versions as v (v)}<option value={v}>{v}</option>{/each}
+          </select>
         {/snippet}
       </Field>
     </form>

@@ -2,6 +2,7 @@
   // Add a library to a project, or change one: the alias and the release, picked from the library's releases or
   // "newest fitting". Adding offers the libraries the owner can read that are not yet in the project.
   import { Button, Dialog, Field, Status } from '@webmcp-kit/ui';
+  import { languageLabel } from '../../atlas/languages.svelte';
   import { api } from '../../lib/session';
   import {
     all,
@@ -44,7 +45,8 @@
     try {
       const inProject = new Set(project.libraries.map((l) => l.library_id));
       const libs = await all<LibrarySummary>((p) => api.get(p), '/libraries');
-      choices = libs.filter((l) => !inProject.has(l.id));
+      // A project uses only libraries of its own language (the server refuses the others too).
+      choices = libs.filter((l) => !inProject.has(l.id) && l.language === project.language);
     } catch (e) {
       loadError = problemText(e);
     }
@@ -106,7 +108,11 @@
     {#if adding}
       <Field
         label="Library"
-        help="Libraries you can read that are not yet in this project."
+        help="{languageLabel(
+          project.language,
+        )} libraries you can read that are not yet in this project: only {languageLabel(
+          project.language,
+        )} libraries can be added to a {languageLabel(project.language)} project."
         error={field === 'library' ? formError : undefined}
       >
         {#snippet children(f)}

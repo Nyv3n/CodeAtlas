@@ -50,15 +50,7 @@ export interface Page<T> {
   next_cursor: string | null;
 }
 
-export const languages: { value: string; label: string }[] = [
-  { value: 'java', label: 'Java' },
-  { value: 'csharp', label: 'C#' },
-];
-
-/** languageLabel names a stored language ("csharp" → "C#"). */
-export function languageLabel(language: string): string {
-  return languages.find((l) => l.value === language)?.label ?? language;
-}
+export { languageLabel } from '../../atlas/languages.svelte';
 
 /** levelLabel names a grant level. */
 export function levelLabel(level: string): string {

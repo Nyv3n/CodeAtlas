@@ -30,6 +30,7 @@ func (h Libraries) Register(mux *http.ServeMux) {
 	httpx.HandleFunc(mux, "PUT /api/v1/libraries/{id}/grants/{member}", handle(h.setGrant))
 	httpx.HandleFunc(mux, "DELETE /api/v1/libraries/{id}/grants/{member}", handle(h.removeGrant))
 	httpx.HandleFunc(mux, "GET /api/v1/members", handle(h.members))
+	httpx.HandleFunc(mux, "GET /api/v1/languages", handle(h.languages))
 	httpx.HandleFunc(mux, "GET /api/v1/admin/libraries", handle(h.adminList))
 	httpx.HandleFunc(mux, "GET /api/v1/admin/usage", handle(h.usage))
 	httpx.HandleFunc(mux, "POST /api/v1/admin/libraries/{id}/visibility", handle(h.visibility))
@@ -269,6 +270,15 @@ func (h Libraries) members(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	list(w, p, "")
+	return nil
+}
+
+// languages lists the supported languages and their versions (signed-in callers).
+func (h Libraries) languages(w http.ResponseWriter, r *http.Request) error {
+	if _, err := caller(h.C, r); err != nil {
+		return err
+	}
+	list(w, h.C.Languages(), "")
 	return nil
 }
 

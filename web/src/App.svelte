@@ -13,6 +13,7 @@
   } from '@webmcp-kit/ui';
   import { href, matchRoute } from '@webmcp-kit/ui/lib/router';
   import type { Component } from 'svelte';
+  import { loadLanguages } from './atlas/languages.svelte';
   import { lead, logo, productName } from './brand';
   import type { PageProps } from './lib/page';
   import { adminPages, nav, navOf, routes } from './lib/routes';
@@ -74,6 +75,12 @@
 
   // AppShell titles signed-in pages from their h1; the sign-in card is outside the shell, and a page still
   // loading the session keeps the product name.
+  // The language catalog names languages everywhere; load it once someone is signed in (a failure is retried by
+  // the first form that needs it).
+  $effect(() => {
+    if (account) loadLanguages().catch(() => {});
+  });
+
   $effect(() => {
     if (!session.loaded) document.title = productName;
     else if (!account) document.title = `Sign in · ${productName}`;

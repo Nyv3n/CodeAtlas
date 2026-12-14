@@ -14,6 +14,8 @@
     type ToolError,
   } from '../../atlas/explore';
   import type { PageProps } from '../../lib/page';
+  import VersionSelect from '../../atlas/VersionSelect.svelte';
+  import { languageLabel } from '../../atlas/languages.svelte';
   import { api } from '../../lib/session';
   import { withView } from '../../lib/view.svelte';
 
@@ -75,6 +77,8 @@
   let searched = false;
 
   const languages = $derived([...new Set((scope?.libraries ?? []).map((l) => l.language).filter(Boolean))].sort());
+  // The versions offered are those of the chosen language, else the view's (a project's) language.
+  const versionLanguage = $derived(language || scope?.language || (languages.length === 1 ? languages[0] : '') || '');
 
   async function loadScope() {
     try {
@@ -96,7 +100,7 @@
     if (kind) body.kind = kind;
     if (chosen.length) body.libraries = [...chosen];
     if (language) body.language = language;
-    if (languageVersion.trim()) body.language_version = languageVersion.trim();
+    if (languageVersion) body.language_version = languageVersion;
     try {
       const a = await api.post<Answer>('/search', body);
       if (a.error) {
@@ -172,13 +176,22 @@
           {#snippet children(f)}
             <select class="input" id={f.id} aria-describedby={f.describedby} bind:value={language}>
               <option value="">Any</option>
-              {#each languages as l (l)}<option value={l}>{l}</option>{/each}
+              {#each languages as l (l)}<option value={l}>{languageLabel(l)}</option>{/each}
             </select>
           {/snippet}
         </Field>
-        <Field label="Language version" help="Optional, e.g. 17; results that need a newer one are marked.">
+        <Field
+          label="Language version"
+          help="Releases built for a newer version are left out; a pinned one that needs a newer version is marked."
+        >
           {#snippet children(f)}
-            <input class="input input-narrow" id={f.id} aria-describedby={f.describedby} bind:value={languageVersion} />
+            <VersionSelect
+              id={f.id}
+              describedby={f.describedby}
+              language={versionLanguage}
+              empty={scope?.language_version ? `The view's (${scope.language_version})` : 'Any'}
+              bind:value={languageVersion}
+            />
           {/snippet}
         </Field>
         {#if scope && scope.libraries.length}

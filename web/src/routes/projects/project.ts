@@ -16,6 +16,8 @@ export interface ProjectLibrary {
   library_id?: number;
   name?: string;
   language?: string;
+  /** A library of another language, added before projects took only their own language; the owner removes it. */
+  language_mismatch?: boolean;
 }
 
 export interface Project {
@@ -62,16 +64,7 @@ export interface Page<T> {
   next_cursor: string | null;
 }
 
-/** The languages CodeAtlas has an extractor for (internal/index). */
-export const languages: { id: string; label: string }[] = [
-  { id: 'java', label: 'Java' },
-  { id: 'csharp', label: 'C#' },
-];
-
-export function languageLabel(id: string, version?: string | null): string {
-  const name = languages.find((l) => l.id === id)?.label ?? id;
-  return version ? `${name} ${version}` : name;
-}
+export { languageLabel } from '../../atlas/languages.svelte';
 
 /** iso turns the server's unix milliseconds into the ISO string the Time component wants. */
 export function iso(ms: number): string {
