@@ -67,7 +67,8 @@ func handle(f func(w http.ResponseWriter, r *http.Request) error) http.HandlerFu
 var errNoRoute = &httpx.Error{Code: "not-found", Detail: "There is no endpoint at this path.",
 	Suggestion: "see GET /api/v1/openapi.json for the endpoints"}
 
-// RegisterFallback answers every other /api/v1 path with a not-found problem.
+// RegisterFallback answers every other /api/v1 path with a not-found problem and serves the OpenAPI document.
 func RegisterFallback(mux *http.ServeMux) {
+	httpx.HandleFunc(mux, "GET /api/v1/openapi.json", OpenAPI(mux))
 	httpx.HandleFunc(mux, "/api/v1/", func(w http.ResponseWriter, r *http.Request) { httpx.WriteProblem(w, r, errNoRoute) })
 }
