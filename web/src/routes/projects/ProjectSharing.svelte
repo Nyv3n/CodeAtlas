@@ -1,9 +1,10 @@
 <script lang="ts">
   // Tab Sharing (owner): the members the project is shared with, and sharing with a member found by search.
   // Sharing a project never grants access to its libraries.
-  import { Button, Empty, Field, Status, confirmAction, toast } from '@webmcp-kit/ui';
+  import { Button, Empty, confirmAction, toast } from '@webmcp-kit/ui';
   import { api } from '../../lib/session';
-  import { findMembers, notSignedInYet, pickable, type Candidate } from '../../atlas/members';
+  import MemberPicker from '../../atlas/MemberPicker.svelte';
+  import type { Member } from '../../atlas/members';
   import { problemText, type Person, type Project } from './project';
 
   let {
@@ -14,30 +15,28 @@
 
   const members = $derived(project.members ?? []);
 
-  let q = $state('');
-  let found = $state<Candidate[] | null>(null);
-  let searchError = $state('');
-  let searching = $state(false);
+  let chosen = $state<Member | null>(null);
+  let shareError = $state('');
+  let sharing = $state(false);
+  // The picker starts afresh after each share (its text and pick are its own).
+  let pickerKey = $state(0);
+  const already = $derived(chosen !== null && members.some((x) => x.id === chosen!.id));
 
-  async function search(e: SubmitEvent) {
+  async function share(e: SubmitEvent) {
     e.preventDefault();
-    searching = true;
-    searchError = '';
-    try {
-      found = (await findMembers(q.trim())).filter((m) => m.id !== project.owner.id);
-    } catch (err) {
-      searchError = problemText(err);
-    } finally {
-      searching = false;
-    }
-  }
-
-  async function share(m: Person) {
+    const m = chosen;
+    if (!m || already) return;
+    sharing = true;
+    shareError = '';
     try {
       onchange(await api.put<Project>(`/projects/${project.id}/members/${m.id}`));
-      toast(`Shared with ${m.name}.`);
-    } catch (e) {
-      toast(problemText(e), 'error');
+      toast(`Shared with ${m.name || m.email}.`);
+      chosen = null;
+      pickerKey++;
+    } catch (err) {
+      shareError = problemText(err);
+    } finally {
+      sharing = false;
     }
   }
 
@@ -108,47 +107,17 @@
 
   <section class="stack" aria-labelledby="share-heading">
     <h2 id="share-heading">Share with a member</h2>
-    <form class="form-inline" role="search" onsubmit={search}>
-      <Field label="Find a member" help="Name or email.">
-        {#snippet children(f)}
-          <input
-            class="input"
-            type="search"
-            id={f.id}
-            aria-describedby={f.describedby}
-            autocomplete="off"
-            bind:value={q}
-          />
-        {/snippet}
-      </Field>
-      <Button icon="search" type="submit" disabled={searching}>Search</Button>
+    <form class="form-inline" aria-labelledby="share-heading" onsubmit={share}>
+      {#key pickerKey}
+        <MemberPicker
+          label="Find a member"
+          help="Part of a name or an email address."
+          exclude={[project.owner.id]}
+          bind:chosen
+          error={already ? `Already shared with ${chosen?.name || chosen?.email}.` : shareError}
+        />
+      {/key}
+      <Button icon="send" variant="primary" type="submit" disabled={!chosen || already || sharing}>Share</Button>
     </form>
-    {#if searchError}<Status>{searchError}</Status>{/if}
-    {#if found !== null}
-      {#if found.length === 0}
-        <Empty>No member matches. Try another part of the name or email.</Empty>
-      {:else}
-        <ul class="list">
-          {#each found as m (m.email)}
-            {@const already = members.some((x) => x.id === m.id)}
-            <li class="spread">
-              <span>
-                {#if m.name}<strong>{m.name}</strong>{/if} <span class="muted">{m.email}</span>
-              </span>
-              {#if !pickable(m)}
-                <span class="muted">{notSignedInYet}</span>
-              {:else if already}
-                <span class="muted">already shared</span>
-              {:else}
-                {@const who = m}
-                <Button icon="send" size="sm" aria-label="Share with {who.name}" onclick={() => share(who)}>
-                  Share
-                </Button>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    {/if}
   </section>
 </div>

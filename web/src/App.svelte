@@ -1,14 +1,5 @@
 <script lang="ts">
-  import {
-    AppShell,
-    Button,
-    Empty,
-    Icon,
-    PageHead,
-    Skeleton,
-    SignInCard,
-    Tabs,
-  } from '@webmcp-kit/ui';
+  import { AppShell, Button, Empty, Icon, PageHead, Skeleton, SignInCard, Tabs } from '@webmcp-kit/ui';
   import { href, matchRoute } from '@webmcp-kit/ui/lib/router';
   import type { Component } from 'svelte';
   import { loadLanguages } from './atlas/languages.svelte';

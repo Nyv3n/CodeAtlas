@@ -1,17 +1,7 @@
 <script lang="ts">
   // Project detail: an agent's scope and how to connect agents. The owner sees four tabs and edits; a member it is
   // shared with sees Libraries and Connect an agent and may leave. The tab is part of the address (?tab=).
-  import {
-    Button,
-    Empty,
-    PageHead,
-    Skeleton,
-    Tabs,
-    confirmAction,
-    href,
-    hrefQuery,
-    toast,
-  } from '@webmcp-kit/ui';
+  import { Button, Empty, PageHead, Skeleton, Tabs, confirmAction, href, hrefQuery, toast } from '@webmcp-kit/ui';
   import type { IconName } from '@webmcp-kit/ui';
   import type { PageProps } from '../../lib/page';
   import { api, session } from '../../lib/session';

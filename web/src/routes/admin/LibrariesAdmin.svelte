@@ -1,19 +1,8 @@
 <script lang="ts">
   // Every library as metadata only (administrators manage but do not read private content): visibility and owner.
-  import {
-    ApiError,
-    Badge,
-    Button,
-    Dialog,
-    Empty,
-    Field,
-    Skeleton,
-    Status,
-    Time,
-    errorText,
-    toast,
-  } from '@webmcp-kit/ui';
-  import { findMembers, notSignedInYet, pickable, type Candidate } from '../../atlas/members';
+  import { ApiError, Badge, Button, Dialog, Empty, Skeleton, Status, Time, errorText, toast } from '@webmcp-kit/ui';
+  import MemberPicker from '../../atlas/MemberPicker.svelte';
+  import type { Member } from '../../atlas/members';
   import { toggleVisibility } from '../../atlas/visibility';
   import { api } from '../../lib/session';
 
@@ -37,10 +26,7 @@
 
   // Change-owner dialog.
   let target = $state<Library | null>(null);
-  let find = $state('');
-  let found = $state<Candidate[] | null>(null);
-  let picked = $state('');
-  let findError = $state('');
+  let chosen = $state<Member | null>(null);
   let formError = $state('');
   let busy = $state(false);
 
@@ -62,27 +48,13 @@
 
   function openOwner(l: Library) {
     target = l;
-    find = '';
-    found = null;
-    picked = '';
-    findError = '';
+    chosen = null;
     formError = '';
-  }
-
-  async function search(e?: Event) {
-    e?.preventDefault();
-    findError = '';
-    try {
-      found = (await findMembers(find.trim())).filter((p) => p.id !== target?.owner.id);
-      picked = '';
-    } catch (err) {
-      findError = errorText(err);
-    }
   }
 
   async function changeOwner() {
     const l = target;
-    const who = found?.filter(pickable).find((p) => String(p.id) === picked);
+    const who = chosen;
     if (!l) return;
     if (!who) {
       formError = 'Pick the new owner first.';
@@ -174,43 +146,13 @@
 {#if target}
   <Dialog open title="Change owner" onclose={() => (target = null)}>
     <p>New owner of <strong>{target.name}</strong>, now owned by {target.owner.email}.</p>
-    <form class="form-inline" role="search" onsubmit={search}>
-      <Field label="Find a member" help="At least 2 characters of a name or email." error={findError}>
-        {#snippet children(f)}
-          <input
-            class="input"
-            type="search"
-            id={f.id}
-            autocomplete="off"
-            aria-describedby={f.describedby}
-            aria-invalid={f.invalid}
-            bind:value={find}
-          />
-        {/snippet}
-      </Field>
-      <Button icon="search" type="submit">Search</Button>
-    </form>
-    {#if found && found.length === 0}
-      <p class="muted">No other member matches.</p>
-    {:else if found}
-      <fieldset class="stack-sm">
-        <legend>Members</legend>
-        {#each found as p (p.email)}
-          {#if pickable(p)}
-            <label class="row">
-              <input class="check" type="radio" name="new-owner" value={String(p.id)} bind:group={picked} />{p.name}
-              <span class="muted">{p.email}</span>
-            </label>
-          {:else}
-            <p class="row muted">{p.email}: {notSignedInYet}</p>
-          {/if}
-        {/each}
-      </fieldset>
-    {/if}
+    <MemberPicker label="Find a member" exclude={[target.owner.id]} bind:chosen />
     {#if formError}<Status>{formError}</Status>{/if}
     {#snippet actions()}
       <Button icon="x" onclick={() => (target = null)}>Cancel</Button>
-      <Button icon="circle-user" variant="primary" disabled={busy} onclick={changeOwner}>Change owner</Button>
+      <Button icon="circle-user" variant="primary" disabled={busy || !chosen} onclick={changeOwner}>
+        Change owner
+      </Button>
     {/snippet}
   </Dialog>
 {/if}

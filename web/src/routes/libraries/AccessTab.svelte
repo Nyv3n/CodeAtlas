@@ -3,7 +3,8 @@
   // confirmation; give a member access by searching members (at least two characters) and granting a level.
   import { Button, Dialog, Empty, Field, Skeleton, Status, Time, confirmAction, toast } from '@webmcp-kit/ui';
   import { api, session } from '../../lib/session';
-  import { findMembers, notSignedInYet, pickable, type Candidate, type Member } from '../../atlas/members';
+  import MemberPicker from '../../atlas/MemberPicker.svelte';
+  import type { Member } from '../../atlas/members';
   import { iso, levelLabel, problemText, type Grant, type LibraryView, type Page } from './library';
 
   let { lib }: { lib: LibraryView } = $props();
@@ -53,53 +54,33 @@
     { value: 'maintain', label: 'read and index' },
   ];
   let granting = $state(false);
-  let q = $state('');
   let level = $state('read');
-  let found = $state<Candidate[] | null>(null);
-  let searched = $state('');
-  let searching = $state(false);
-  let searchError = $state({ field: '', text: '' });
-  let grantBusy = $state(0);
+  let chosen = $state<Member | null>(null);
+  let grantError = $state('');
+  let grantBusy = $state(false);
 
   function openGrant() {
-    q = '';
     level = 'read';
-    found = null;
-    searchError = { field: '', text: '' };
+    chosen = null;
+    grantError = '';
     granting = true;
   }
 
-  async function search(e: SubmitEvent) {
+  async function grant(e: SubmitEvent) {
     e.preventDefault();
-    const term = q.trim();
-    searchError = { field: '', text: '' };
-    if (term.length < 2) {
-      searchError = { field: 'q', text: 'Type at least two characters of a name or email.' };
-      return;
-    }
-    searching = true;
-    try {
-      found = await findMembers(term);
-      searched = term;
-    } catch (err) {
-      searchError = { field: '', text: problemText(err) };
-    } finally {
-      searching = false;
-    }
-  }
-
-  async function grant(p: Member) {
-    grantBusy = p.id;
-    searchError = { field: '', text: '' };
+    const p = chosen;
+    if (!p) return;
+    grantBusy = true;
+    grantError = '';
     try {
       const g = await api.put<Grant>(`/libraries/${lib.id}/grants/${p.id}`, { level });
       granting = false;
       toast(`${g.email} may now ${levelLabel(g.level)}.`);
       await load();
     } catch (err) {
-      searchError = { field: '', text: problemText(err) };
+      grantError = problemText(err);
     } finally {
-      grantBusy = 0;
+      grantBusy = false;
     }
   }
 </script>
@@ -160,65 +141,23 @@
 
 {#if granting}
   <Dialog open title="Give a member access" onclose={() => (granting = false)}>
-    <div class="stack">
-      <form class="stack" role="search" aria-label="Find a member" onsubmit={search}>
-        <div class="form-grid">
-          <Field
-            label="Name or email"
-            help="Part of a name or an email address."
-            error={searchError.field === 'q' ? searchError.text : ''}
-          >
-            {#snippet children(f)}
-              <input
-                class="input"
-                type="search"
-                id={f.id}
-                aria-describedby={f.describedby}
-                aria-invalid={f.invalid}
-                autocomplete="off"
-                bind:value={q}
-              />
-            {/snippet}
-          </Field>
-          <Field label="Level">
-            {#snippet children(f)}
-              <select class="input" id={f.id} aria-describedby={f.describedby} bind:value={level}>
-                {#each levels as l (l.value)}<option value={l.value}>{l.label}</option>{/each}
-              </select>
-            {/snippet}
-          </Field>
-        </div>
-        <div class="form-actions">
-          <Button icon="search" type="submit" disabled={searching}>Search</Button>
-        </div>
-      </form>
-      {#if searchError.text && !searchError.field}<Status>{searchError.text}</Status>{/if}
-      {#if found}
-        {#if found.length === 0}
-          <Empty>No member found for “{searched}”. Try part of the name or the email address.</Empty>
-        {:else}
-          <ul class="list" aria-label="Members found">
-            {#each found as p (p.email)}
-              <li class="spread">
-                <div>
-                  {#if p.name}<strong>{p.name}</strong>{/if}
-                  <div class="muted">{p.email}</div>
-                </div>
-                {#if pickable(p)}
-                  <Button icon="check" size="sm" disabled={grantBusy === p.id} onclick={() => grant(p)}>
-                    Grant <span class="sr-only">{p.name}</span>
-                  </Button>
-                {:else}
-                  <span class="muted">{notSignedInYet}</span>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      {/if}
-    </div>
+    <form id="{uid}-grant" class="stack" onsubmit={grant}>
+      <div class="form-grid">
+        <MemberPicker label="Name or email" bind:chosen error={grantError} />
+        <Field label="Level">
+          {#snippet children(f)}
+            <select class="input" id={f.id} aria-describedby={f.describedby} bind:value={level}>
+              {#each levels as l (l.value)}<option value={l.value}>{l.label}</option>{/each}
+            </select>
+          {/snippet}
+        </Field>
+      </div>
+    </form>
     {#snippet actions()}
-      <Button icon="x" onclick={() => (granting = false)}>Close</Button>
+      <Button icon="x" onclick={() => (granting = false)}>Cancel</Button>
+      <Button icon="check" variant="primary" type="submit" form="{uid}-grant" disabled={!chosen || grantBusy}>
+        Grant
+      </Button>
     {/snippet}
   </Dialog>
 {/if}
