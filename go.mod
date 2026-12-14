@@ -3,7 +3,7 @@ module codeatlas
 go 1.27.4
 
 require (
-	github.com/Nyv3n/webmcp-kit v1.0.0-rc.6
+	github.com/Nyv3n/webmcp-kit v1.0.0-rc.7
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/tree-sitter/go-tree-sitter v0.25.0
 	github.com/tree-sitter/tree-sitter-c-sharp v0.24.0
