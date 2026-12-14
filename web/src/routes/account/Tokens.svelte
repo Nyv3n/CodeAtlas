@@ -187,10 +187,12 @@
               </td>
               <td data-label="Created" class="nowrap"><Time iso={iso(t.created_at)} /></td>
               <td data-label="Expires" class="nowrap">
-                {#if t.active}<Time iso={iso(t.expires_at)} mode="until" />{:else}<Time
-                    iso={iso(t.expires_at)}
-                    mode="exact"
-                  />{/if}
+                {#if t.active}<Time iso={iso(t.expires_at)} mode="until" />{:else if t.revoked_at}<span
+                    class="muted"
+                    title="Revoked: it no longer expires"
+                  >
+                    —
+                  </span>{:else}<Time iso={iso(t.expires_at)} mode="exact" />{/if}
               </td>
               <td data-label="Last used" class="nowrap">
                 {#if t.last_used_at}<Time iso={iso(t.last_used_at)} />{:else}<span class="muted">never</span>{/if}

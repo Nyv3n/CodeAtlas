@@ -223,7 +223,10 @@
                 <td data-label="Label"><strong>{c.label}</strong> <span class="muted mono">…{c.hint}</span></td>
                 <td data-label="Created"><Time iso={iso(c.created_at)} /></td>
                 <td data-label="Expires">
-                  <Time iso={iso(c.expires_at)} mode={s === 'active' ? 'until' : 'relative'} />
+                  {#if s === 'revoked'}<span class="muted" title="Revoked: it no longer expires">—</span>{:else}<Time
+                      iso={iso(c.expires_at)}
+                      mode={s === 'active' ? 'until' : 'relative'}
+                    />{/if}
                 </td>
                 <td data-label="Last used">
                   {#if c.last_used_at !== null}<Time iso={iso(c.last_used_at)} />{:else}<span class="muted">
