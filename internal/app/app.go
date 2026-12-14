@@ -11,12 +11,14 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Nyv3n/webmcp-kit/audit"
 	"github.com/Nyv3n/webmcp-kit/auth/allowlist"
 	"github.com/Nyv3n/webmcp-kit/auth/breakglass"
 	"github.com/Nyv3n/webmcp-kit/auth/handlers"
+	"github.com/Nyv3n/webmcp-kit/auth/oauthas"
 	"github.com/Nyv3n/webmcp-kit/auth/oidc"
 	"github.com/Nyv3n/webmcp-kit/auth/secretbox"
 	"github.com/Nyv3n/webmcp-kit/auth/session"
@@ -31,6 +33,7 @@ import (
 	"codeatlas/internal/service"
 	"codeatlas/internal/settings"
 	"codeatlas/internal/storage/sqlite"
+	atlasmcp "codeatlas/internal/transport/mcp"
 	"codeatlas/internal/transport/rest"
 	"codeatlas/internal/transport/web"
 )
@@ -128,7 +131,13 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 		return err
 	}
 	atlas := sqlite.NewStore(a.DB)
-	hooks := append([]allowlist.RevokeHook{sessions.RevokeHook()}, atlas.RevokeHooks(o.Now)...)
+	oauth, err := oauthas.New(st.OAuth, oauthas.Options{Issuer: base, ResourceFor: atlasmcp.ResourceFor,
+		Scopes: []string{atlasmcp.Scope}, Tokens: a.Tokens, Box: box, Audit: a.Audit, Now: o.Now})
+	if err != nil {
+		return err
+	}
+	hooks := append([]allowlist.RevokeHook{sessions.RevokeHook()}, oauth.RevokeHooks()...)
+	hooks = append(hooks, atlas.RevokeHooks(o.Now)...)
 	a.Allow = allowlist.New(st.AllowList, allowlist.Options{AdminEmails: k.AdminEmails, Audit: a.Audit, Now: o.Now}, hooks...)
 	bg, err := breakglass.New(k.AdminToken, k.AdminTokenDisabled)
 	if err != nil {
@@ -162,6 +171,9 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	rest.Projects{C: creds}.Register(mux)
 	rest.Index{C: creds}.Register(mux)
 	rest.RegisterFallback(mux)
+	oauth.Routes(mux)
+	oauth.API(mux, handlers.OAuthCaller)
+	httpx.Handle(mux, atlasmcp.Pattern, atlasmcp.Handler(base, atlasmcp.NewServer, handlers.MCPVerify))
 	shell := web.Handler(o.Web)
 	httpx.Handle(mux, "GET /{$}", shell)
 	httpx.Handle(mux, "GET /assets/", shell)
@@ -169,17 +181,23 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 
 	a.Handler = httpx.Chain(httpx.Options{
 		Log: a.Log, PublicURL: k.PublicURL, Hosted: k.Hosted, TrustedProxies: k.TrustedProxies,
-		Rate: httpx.RateOptions{PerSecond: k.RateLimit, Burst: k.RateBurst, StrictPerMinute: k.RateStrict},
+		Limits: httpx.Limits{PerRoute: map[string]int64{"/p/": 4 << 20}},
+		Rate:   httpx.RateOptions{PerSecond: k.RateLimit, Burst: k.RateBurst, StrictPerMinute: k.RateStrict},
 		Auth: handlers.NewAuthenticator(handlers.AuthOptions{Sessions: sessions, Allow: a.Allow, Tokens: a.Tokens,
-			BreakGlass: bg, Audit: a.Audit, AppBearer: func(r *http.Request, kind token.Kind, hash [32]byte) (httpx.Principal, error) {
+			BreakGlass: bg, OAuth: oauth, Audit: a.Audit,
+			AppBearer: func(r *http.Request, kind token.Kind, hash [32]byte) (httpx.Principal, error) {
 				return creds.Authenticate(r.Context(), r.URL.Path, kind, hash)
+			},
+			AppBearerAt: func(r *http.Request, kind token.Kind) bool {
+				return kind == KindConnection && strings.HasPrefix(r.URL.Path, "/p/")
 			}}),
-		CSRF:        guard,
-		Audit:       a.Audit,
-		Public:      Public,
-		CacheShell:  func(r *http.Request) bool { return r.URL.Path == "/" },
-		CacheAssets: func(r *http.Request) bool { return len(r.URL.Path) > 8 && r.URL.Path[:8] == "/assets/" },
-		Now:         o.Now,
+		BearerChallenge: oauth.Challenge,
+		CSRF:            guard,
+		Audit:           a.Audit,
+		Public:          Public,
+		CacheShell:      func(r *http.Request) bool { return r.URL.Path == "/" },
+		CacheAssets:     func(r *http.Request) bool { return len(r.URL.Path) > 8 && r.URL.Path[:8] == "/assets/" },
+		Now:             o.Now,
 	}, mux)
 	return nil
 }

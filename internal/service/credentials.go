@@ -181,14 +181,23 @@ func (c *Credentials) Revoke(ctx context.Context, m domain.Member, id int64) err
 var errBearer = &httpx.Error{Code: "unauthorized", Rule: "token-format",
 	Detail: "The credential is malformed or of a kind this endpoint does not accept.", Suggestion: "send Authorization: Bearer <credential>"}
 
-// surfaces are the path prefixes each credential kind works on.
-var surfaces = map[token.Kind]string{KindIndexing: "/api/v1/index/", KindConnection: "/api/v1/hook/"}
+// surfaces are the path prefixes each credential kind works on; a connection credential also works on its own
+// project's MCP endpoint (/p/{slug}/mcp).
+var surfaces = map[token.Kind][]string{KindIndexing: {"/api/v1/index/"}, KindConnection: {"/api/v1/hook/", "/p/"}}
+
+func onSurface(kind token.Kind, path string) bool {
+	for _, p := range surfaces[kind] {
+		if strings.HasPrefix(path, p) {
+			return true
+		}
+	}
+	return false
+}
 
 // Authenticate admits an app credential on its own surface (the kit's AppBearer). The principal acts for the person
 // who issued it; App holds the stored credential.
 func (c *Credentials) Authenticate(ctx context.Context, path string, kind token.Kind, hash [32]byte) (httpx.Principal, error) {
-	prefix, ok := surfaces[kind]
-	if !ok || !strings.HasPrefix(path, prefix) {
+	if !onSurface(kind, path) {
 		return nil, errBearer
 	}
 	cr, err := c.St.CredentialByHash(ctx, hash)
@@ -208,6 +217,16 @@ func (c *Credentials) Authenticate(ctx context.Context, path string, kind token.
 	}
 	if err != nil {
 		return nil, err
+	}
+	if rest, ok := strings.CutPrefix(path, "/p/"); ok {
+		slug, _, _ := strings.Cut(rest, "/")
+		pr, err := c.St.ProjectBySlug(ctx, slug)
+		if errors.Is(err, domain.ErrNotFound) || err == nil && (cr.ProjectID == nil || *cr.ProjectID != pr.ID) {
+			return nil, errBearer
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := c.St.TouchCredential(ctx, cr.ID, now); err != nil {
 		return nil, err

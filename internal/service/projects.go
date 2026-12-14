@@ -22,6 +22,7 @@ import (
 type ProjectStore interface {
 	CatalogStore
 	Project(ctx context.Context, id int64) (domain.ProjectInfo, error)
+	ProjectBySlug(ctx context.Context, slug string) (domain.ProjectInfo, error)
 	IsProjectMember(ctx context.Context, project, account int64) (bool, error)
 	VisibleProjects(ctx context.Context, account int64) ([]domain.ProjectInfo, error)
 	ProjectLibraries(ctx context.Context, project int64) ([]domain.ProjectLibrary, error)
