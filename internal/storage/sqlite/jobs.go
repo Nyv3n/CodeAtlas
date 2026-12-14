@@ -101,7 +101,7 @@ func (st *Store) FinishJob(ctx context.Context, id int64, counts map[string]any,
 // FailUnfinished fails the jobs a previous process left queued or running: their work cannot be resumed.
 func (st *Store) FailUnfinished(ctx context.Context, at int64) error {
 	return st.db.InTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE jobs SET status = 'failed', progress = 'failed', error = 'interrupted by a restart',
+		_, err := tx.ExecContext(ctx, `UPDATE jobs SET status = 'failed', progress = 'failed', error = 'interrupted by a restart of the service: submit it again',
 			finished_at = ? WHERE status IN ('queued', 'running')`, at)
 		return err
 	})
