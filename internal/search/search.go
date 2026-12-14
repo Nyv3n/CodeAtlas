@@ -1,6 +1,7 @@
 package search
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -302,8 +303,7 @@ type searchRun struct {
 	args     []any
 	allowed  map[int64]*Entry
 	seen     map[int64]bool
-	simIDs   []int64
-	simCos   []float32
+	simQ     []float32 // the first vector query: shown similarities are to it
 	pool     []int64
 	releases []struct{ id, lib int64 }
 	libIDs   []int64
@@ -330,10 +330,19 @@ func (r *searchRun) admit(ctx context.Context, ids []int64) error {
 	return nil
 }
 
+// VectorCandidates is how many entries the vector ranker passes on; the first ExactHead of them are re-scored with
+// the full-precision vectors (research R6), so the head of the ranking is exact.
+const (
+	VectorCandidates = 600
+	ExactHead        = 128
+)
+
 func (r *searchRun) byVector(ctx context.Context, text string) ([]int64, error) {
-	var ids []int64
-	var in []bool
-	var mats []*matrix
+	type libScan struct {
+		m  *matrix
+		in []bool
+	}
+	var scans []libScan
 	for _, lib := range r.libIDs {
 		m, err := r.e.vectors(ctx, lib)
 		if err != nil {
@@ -355,51 +364,58 @@ func (r *searchRun) byVector(ctx context.Context, text string) ([]int64, error) 
 				mask[i] = mask[i] || x
 			}
 		}
-		ids = append(ids, m.ids...)
-		in = append(in, mask...)
-		mats = append(mats, m)
+		scans = append(scans, libScan{m, mask})
 	}
-	if len(mats) == 0 {
+	if len(scans) == 0 {
 		return nil, nil
 	}
 	qv, err := r.e.Emb.Query(text)
 	if err != nil {
 		return nil, err
 	}
-	var cos []float32
-	for _, m := range mats {
-		cos = append(cos, cosines(m, qv)...)
+	if r.simQ == nil {
+		r.simQ = qv
 	}
-	if r.simIDs == nil {
-		r.simIDs, r.simCos = ids, cos
+	type cand struct {
+		id    int64
+		pos   int // position over all scanned rows: the tie-break of a stable sort
+		score float32
 	}
-	var order []int
-	for i := range ids {
-		if in[i] {
-			order = append(order, i)
+	var all []cand
+	off := 0
+	for _, s := range scans {
+		for _, h := range s.m.scored(qv, s.in, VectorCandidates) {
+			all = append(all, cand{s.m.ids[h.row], off + h.row, h.score})
 		}
+		off += len(s.m.ids)
 	}
-	if len(order) == 0 {
+	if len(all) == 0 {
 		return nil, nil
 	}
-	slices.SortStableFunc(order, func(a, b int) int {
-		switch {
-		case cos[a] > cos[b]:
-			return -1
-		case cos[a] < cos[b]:
-			return 1
+	slices.SortFunc(all, func(a, b cand) int {
+		if c := cmp.Compare(b.score, a.score); c != 0 {
+			return c
 		}
-		return a - b
+		return a.pos - b.pos
 	})
-	order = order[:min(600, len(order))]
-	cand := make([]int64, len(order))
-	for i, o := range order {
-		cand[i] = ids[o]
+	all = all[:min(VectorCandidates, len(all))]
+	head := make([]int64, min(ExactHead, len(all)))
+	for i := range head {
+		head[i] = all[i].id
 	}
-	r.pool = append(r.pool, cand[:min(300, len(cand))]...)
+	exact, err := r.e.exactCosines(ctx, head, qv)
+	if err != nil {
+		return nil, err
+	}
+	rescore(all, ExactHead, func(c cand) float32 { return exact[c.id] })
+	ids := make([]int64, len(all))
+	for i, c := range all {
+		ids[i] = c.id
+	}
+	r.pool = append(r.pool, ids[:min(300, len(ids))]...)
 	var out []int64
-	for i := 0; i < len(cand); i += 150 {
-		chunk := cand[i:min(i+150, len(cand))]
+	for i := 0; i < len(ids); i += 150 {
+		chunk := ids[i:min(i+150, len(ids))]
 		if err := r.admit(ctx, chunk); err != nil {
 			return nil, err
 		}
@@ -725,14 +741,18 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 		}
 		res.Results = append(res.Results, o)
 	}
-	if r.simIDs != nil {
+	if r.simQ != nil {
+		exact, err := e.exactCosines(ctx, top, r.simQ)
+		if err != nil {
+			return res, err
+		}
 		best := ""
 		for i, id := range top {
-			j := slices.Index(r.simIDs, id)
-			if j < 0 {
+			c, ok := exact[id]
+			if !ok {
 				continue
 			}
-			sim := float64(r.simCos[j])
+			sim := float64(c)
 			o := res.Results[i]
 			o["similarity"] = round(sim, 3)
 			label := MatchLabel(sim, LabelMode(o["kind"].(string), code != ""))
