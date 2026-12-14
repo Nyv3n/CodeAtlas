@@ -10,6 +10,7 @@ require (
 	github.com/tree-sitter/tree-sitter-java v0.23.5
 	github.com/yalue/onnxruntime_go v1.38.0
 	golang.org/x/text v0.44.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
@@ -32,7 +33,6 @@ require (
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
-	modernc.org/sqlite v1.64.0 // indirect
 )
 
 replace github.com/Nyv3n/webmcp-kit => ./webmcp-kit
