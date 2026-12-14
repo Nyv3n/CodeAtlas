@@ -165,6 +165,10 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	if err != nil {
 		return err
 	}
+	favicon, err := webassets.FaviconHandler(Brand.Logo)
+	if err != nil {
+		return err
+	}
 	atlas := sqlite.NewStore(a.DB)
 	catalog := &service.Catalog{St: atlas, Audit: a.Audit, Now: o.Now}
 	creds := &service.Credentials{Projects: &service.Projects{Catalog: catalog, St: atlas}, Tokens: a.Tokens, PublicURL: base}
@@ -249,6 +253,8 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	httpx.Handle(mux, "GET /assets/", shell)
 	httpx.Handle(mux, "GET /hook/", web.HookScripts())
 	httpx.Handle(mux, "GET /_kit/", webassets.Handler())
+	httpx.Handle(mux, "GET "+webassets.FaviconPath, favicon)
+	httpx.Handle(mux, "GET "+webassets.FaviconICOPath, favicon)
 
 	a.Handler = httpx.Chain(httpx.Options{
 		Log: a.Log, PublicURL: k.PublicURL, Hosted: k.Hosted, TrustedProxies: k.TrustedProxies,

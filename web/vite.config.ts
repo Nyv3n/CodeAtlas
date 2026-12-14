@@ -29,6 +29,7 @@ export default defineConfig({
     proxy: {
       '/api': 'http://127.0.0.1:8791',
       '/auth': 'http://127.0.0.1:8791',
+      '/favicon.svg': 'http://127.0.0.1:8791',
     },
   },
   test: {
