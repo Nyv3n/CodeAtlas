@@ -114,12 +114,6 @@
       >
         <Icon name="circle-user" size={18} />Account
       </a>
-      <a class="menu-item" href="{href('account')}?tab=tokens" onclick={close}>
-        <Icon name="key-round" size={18} />Indexing tokens
-      </a>
-      <a class="menu-item" href="{href('account')}?tab=requests" onclick={close}>
-        <Icon name="history" size={18} />My requests
-      </a>
     {/snippet}
     {#if account.admin && onAdminPage}
       <Tabs label="Admin pages" selected={route.name} items={adminPages} />
