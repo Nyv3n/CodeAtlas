@@ -4,7 +4,7 @@ A hosted index of your libraries' source code that coding agents search before t
 before they finish, and that people browse in a web interface. It runs as one container; members sign in with
 OpenID Connect (Google by default); every library and project is private until it is shared.
 
-Built on [webmcp-kit](https://github.com/Nyv3n/webmcp-kit) `v1.0.0-rc.5`, pinned as the git submodule `webmcp-kit/`
+Built on [webmcp-kit](https://github.com/Nyv3n/webmcp-kit) `v1.0.0-rc.6`, pinned as the git submodule `webmcp-kit/`
 (`git -C webmcp-kit describe --tags --exact-match` prints the tag).
 
 ## What you need
