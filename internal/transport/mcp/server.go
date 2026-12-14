@@ -59,7 +59,7 @@ const generic = "CodeAtlas: connect to a project's address (/p/<project>/mcp) to
 
 // Handler serves /p/{slug}/mcp; the kit chain has already authenticated the caller for this project's resource.
 func (s *Server) Handler() http.Handler {
-	return mcpx.Handler(s.newServer, mcpx.Options{ResourcePath: Pattern,
+	return mcpx.Handler(s.newServer, mcpx.Options{
 		ResourceMetadataURL: s.PublicURL + "/.well-known/oauth-protected-resource", Verify: s.Verify})
 }
 

@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -94,6 +95,7 @@ type App struct {
 	// Config is the effective configuration the service was built with.
 	Config settings.Config
 	now    func() time.Time
+	creds  *service.Credentials
 	house  *service.Housekeeping
 	stop   context.CancelFunc
 	done   chan struct{}
@@ -166,6 +168,7 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	atlas := sqlite.NewStore(a.DB)
 	catalog := &service.Catalog{St: atlas, Audit: a.Audit, Now: o.Now}
 	creds := &service.Credentials{Projects: &service.Projects{Catalog: catalog, St: atlas}, Tokens: a.Tokens, PublicURL: base}
+	a.creds = creds
 	oauth, err := oauthas.New(st.OAuth, oauthas.Options{Issuer: base, ResourceFor: atlasmcp.ResourceFor,
 		Scopes: []string{atlasmcp.Scope}, StaticClients: []oauthas.StaticClient{ScriptClient},
 		Device: deviceOptions(creds), Tokens: a.Tokens, Box: box, Audit: a.Audit, Now: o.Now})
@@ -263,6 +266,7 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 		CSRF:            guard,
 		Audit:           a.Audit,
 		Public:          Public,
+		SignInRedirect:  []httpx.Route{{Method: "GET", Pattern: "/device"}}, // the link a script prints: sign in, then approve
 		CacheShell:      func(r *http.Request) bool { return r.URL.Path == "/" },
 		CacheAssets:     func(r *http.Request) bool { return len(r.URL.Path) > 8 && r.URL.Path[:8] == "/assets/" },
 		Now:             o.Now,
@@ -290,7 +294,40 @@ func (s Seeder) AllowList(email string, admin bool) error {
 	return s.A.Allow.SetAdmin(ctx, allowlist.Actor{Label: "seed"}, id, true)
 }
 
-// AppCredential is not available yet: CodeAtlas's credentials come with the catalog.
-func (s Seeder) AppCredential(token.Kind, string) (string, error) {
-	return "", errors.New("app: no app credentials yet")
+// member is the active member with email.
+func (s Seeder) member(ctx context.Context, email string) (domain.Member, error) {
+	var id int64
+	if err := s.A.DB.R.QueryRowContext(ctx, "SELECT id FROM account WHERE email = ?", email).Scan(&id); err != nil {
+		return domain.Member{}, fmt.Errorf("app: no account for %s: %w", email, err)
+	}
+	return s.A.creds.Catalog.Member(ctx, id)
+}
+
+// AppCredential issues an indexing token (for every library the person may index) to the account with email.
+func (s Seeder) AppCredential(kind token.Kind, email string) (string, error) {
+	if kind != KindIndexing {
+		return "", fmt.Errorf("app: the seeder issues %s credentials only", KindIndexing)
+	}
+	ctx := context.Background()
+	m, err := s.member(ctx, email)
+	if err != nil {
+		return "", err
+	}
+	is, err := s.A.creds.IssueIndexing(ctx, m, nil, "conformance", nil)
+	return is.Secret, err
+}
+
+// Resource creates a project owned by the person with email and returns its agent address (/p/{slug}/mcp), the
+// protected resource the person's agents may use.
+func (s Seeder) Resource(email string) (string, error) {
+	ctx := context.Background()
+	m, err := s.member(ctx, email)
+	if err != nil {
+		return "", err
+	}
+	pr, err := s.A.creds.Create(ctx, m, "conformance", "java", nil)
+	if err != nil {
+		return "", err
+	}
+	return "/p/" + pr.Slug + "/mcp", nil
 }
