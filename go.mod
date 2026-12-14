@@ -36,3 +36,9 @@ require (
 )
 
 replace github.com/Nyv3n/webmcp-kit => ./webmcp-kit
+
+// Kit commands run with `go tool` and are vendored into the image build.
+tool (
+	github.com/Nyv3n/webmcp-kit/cmd/designcheck
+	github.com/Nyv3n/webmcp-kit/cmd/devidp
+)
