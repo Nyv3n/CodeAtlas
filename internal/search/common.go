@@ -11,6 +11,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 
 	"codeatlas/internal/embed"
 	"codeatlas/internal/index"
@@ -29,11 +30,14 @@ type Engine struct {
 	DB  *sql.DB
 	Emb embed.Embedder // nil: keyword and signature ranking only
 	vec vectorCache
+
+	sizeMu sync.Mutex
+	sizes  map[int64][2]int64 // release id → {index_gen of its library, entry count}
 }
 
 // New returns an engine over the read pool db.
 func New(db *sql.DB, emb embed.Embedder) *Engine {
-	return &Engine{DB: db, Emb: emb, vec: newVectorCache()}
+	return &Engine{DB: db, Emb: emb, vec: newVectorCache(), sizes: map[int64][2]int64{}}
 }
 
 // Entry is one entry as a lookup reads it: the symbol and the release it is read from.

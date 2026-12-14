@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 	"strings"
 
@@ -227,8 +228,30 @@ func (e *Engine) VersionsOf(ctx context.Context, id int64) ([]string, error) {
 }
 
 // ReleaseSize counts the entries of a release.
+//
+// The count is kept per release with its library's index generation, which every write to the library's index
+// raises: list_libraries then costs no scan of the releases (SC-006).
 func (e *Engine) ReleaseSize(ctx context.Context, release int64) (int, error) {
+	var gen int64
+	err := e.DB.QueryRowContext(ctx, `SELECT l.index_gen FROM versions v JOIN libraries l ON l.id = v.lib_id WHERE v.id = ?`, release).Scan(&gen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	e.sizeMu.Lock()
+	c, ok := e.sizes[release]
+	e.sizeMu.Unlock()
+	if ok && c[0] == gen {
+		return int(c[1]), nil
+	}
 	var n int
-	err := e.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM symbol_versions WHERE version_id = ?`, release).Scan(&n)
-	return n, err
+	if err := e.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM symbol_versions WHERE version_id = ?`, release).Scan(&n); err != nil {
+		return 0, err
+	}
+	e.sizeMu.Lock()
+	e.sizes[release] = [2]int64{gen, int64(n)}
+	e.sizeMu.Unlock()
+	return n, nil
 }
