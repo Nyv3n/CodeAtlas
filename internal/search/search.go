@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
 	"codeatlas/internal/index"
@@ -431,32 +433,59 @@ func (r *searchRun) byVector(ctx context.Context, text string) ([]int64, error) 
 	return out[:min(100, len(out))], nil
 }
 
+// keywordSQL is one library's keyword query: its best 400 FTS hits, filtered, first 100 by (bm25, id).
+const keywordSQL = `SELECT h.id, h.b FROM (SELECT rowid AS id, bm25(%s, 4.0, 1.0, 2.0, 1.0) AS b FROM %s WHERE %s MATCH ? ` +
+	`ORDER BY b LIMIT 400) h CROSS JOIN symbols s ON s.id = h.id CROSS JOIN symbol_versions sv ON sv.symbol_id = h.id ` +
+	`WHERE %s ORDER BY h.b, h.id LIMIT 100`
+
 func (r *searchRun) byKeyword(ctx context.Context, where string, fq string) ([]int64, error) {
-	hits := make([]string, len(r.libIDs))
-	args := make([]any, 0, len(r.libIDs)+len(r.args))
+	// One query per library, run in parallel on the read pool: each takes its library's best 400 FTS hits, keeps those
+	// that pass the request's conditions and returns its first 100 by (bm25, id). Merging those by the same order
+	// gives exactly the first 100 of the single UNION ALL query this replaced.
+	type hit struct {
+		id int64
+		b  float64
+	}
+	parts := make([][]hit, len(r.libIDs))
+	errs := make([]error, len(r.libIDs))
+	var wg sync.WaitGroup
 	for i, lib := range r.libIDs {
-		t := fmt.Sprintf("fts_%d", lib)
-		hits[i] = fmt.Sprintf("SELECT * FROM (SELECT rowid AS id, bm25(%s, 4.0, 1.0, 2.0, 1.0) AS b FROM %s WHERE %s MATCH ? ORDER BY b LIMIT 400)", t, t, t)
-		args = append(args, fq)
+		wg.Go(func() {
+			t := fmt.Sprintf("fts_%d", lib)
+			// CROSS JOIN fixes the join order: start from the few hundred hits, never from the releases' entries
+			// integer table names and the request's fixed conditions; values are bound
+			q := fmt.Sprintf(keywordSQL, t, t, t, where) //nolint:gosec // G201: see above
+			rows, err := r.e.DB.QueryContext(ctx, q, append([]any{fq}, r.args...)...)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var h hit
+				if err := rows.Scan(&h.id, &h.b); err != nil {
+					errs[i] = err
+					return
+				}
+				parts[i] = append(parts[i], h)
+			}
+			errs[i] = rows.Err()
+		})
 	}
-	args = append(args, r.args...)
-	// CROSS JOIN fixes the join order: start from the few hundred hits, never from the releases' entries
-	q := `SELECT h.id FROM (` + strings.Join(hits, " UNION ALL ") + `) h CROSS JOIN symbols s ON s.id = h.id CROSS JOIN symbol_versions sv ON sv.symbol_id = h.id WHERE ` + where + ` ORDER BY h.b, h.id LIMIT 100` //nolint:gosec // G202: integer table names and fixed conditions
-	rows, err := r.e.DB.QueryContext(ctx, q, args...)
-	if err != nil {
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-	var out []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
+	all := slices.Concat(parts...)
+	slices.SortFunc(all, func(x, y hit) int {
+		if c := cmp.Compare(x.b, y.b); c != 0 {
+			return c
 		}
-		out = append(out, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+		return cmp.Compare(x.id, y.id)
+	})
+	out := make([]int64, 0, min(100, len(all)))
+	for _, h := range all[:min(100, len(all))] {
+		out = append(out, h.id)
 	}
 	r.pool = append(r.pool, out...)
 	return out, nil
