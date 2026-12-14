@@ -91,11 +91,27 @@ type App struct {
 	Audit   *audit.Log
 	Log     *slog.Logger
 	Jobs    *service.Jobs
-	now     func() time.Time
+	// Config is the effective configuration the service was built with.
+	Config settings.Config
+	now    func() time.Time
+	house  *service.Housekeeping
+	stop   context.CancelFunc
+	done   chan struct{}
 }
+
+// HousekeepingInterval is how often data past its retention is deleted.
+const HousekeepingInterval = time.Hour
+
+// Housekeep deletes everything past its retention once (it also runs at start and every HousekeepingInterval).
+func (a *App) Housekeep(ctx context.Context) error { return a.house.Run(ctx) }
 
 // Close stops the indexing workers and closes the database.
 func (a *App) Close() error {
+	if a.stop != nil {
+		a.stop()
+		<-a.done
+		a.stop = nil
+	}
 	if a.Jobs != nil {
 		a.Jobs.Close()
 	}
@@ -128,7 +144,7 @@ func Build(ctx context.Context, c settings.Config, o Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{DB: db, Tokens: reg, Log: log, now: o.Now}
+	a := &App{DB: db, Tokens: reg, Log: log, Config: c, now: o.Now}
 	if err := a.wire(c, o, box); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -197,6 +213,17 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	if err := a.Jobs.Start(context.Background(), c.IndexJobs); err != nil {
 		return err
 	}
+	a.house = &service.Housekeeping{St: atlas, RequestDays: c.RequestRetentionDays, Log: a.Log, Now: o.Now,
+		Kit: []func(context.Context) error{
+			func(ctx context.Context) error {
+				return a.Audit.Sweep(ctx, time.Duration(k.AuditRetentionDays)*24*time.Hour)
+			},
+			sessions.Sweep,
+			func(ctx context.Context) error { return st.OAuth.DeleteExpired(ctx, o.Now()) },
+		}}
+	hctx, stop := context.WithCancel(context.Background())
+	a.stop, a.done = stop, make(chan struct{})
+	go func() { defer close(a.done); a.house.Every(hctx, HousekeepingInterval) }()
 	rest.Index{C: creds, Ix: indexing, Limits: c.Limits}.Register(mux)
 	rest.Uploads{C: creds, Ix: indexing}.Register(mux)
 	rest.RegisterFallback(mux)
