@@ -31,14 +31,14 @@ checked against sum.golang.org through `go.sum`; native libraries are fetched by
 `ADD --checksum=sha256:`; images are pinned by digest. Shared pins (Go toolchain, SQLite driver, MCP and OAuth
 libraries, Svelte, Vite, pnpm, Caddy, formatter) are recorded in the webmcp-kit submodule's `MANIFEST.md`.
 
-The kit itself is the git submodule `webmcp-kit` at tag `v1.2.0` (commit `b229a7a8e124dd96b1c1cf5568f39a8318394564`)
-from https://github.com/Nyv3n/webmcp-kit, required in `go.mod` as `github.com/Nyv3n/webmcp-kit v1.2.0` and replaced
+The kit itself is the git submodule `webmcp-kit` at tag `v1.2.1` (commit `f77f77c4e48924361f2157dd2bd240c0ab12f778`)
+from https://github.com/Nyv3n/webmcp-kit, required in `go.mod` as `github.com/Nyv3n/webmcp-kit v1.2.1` and replaced
 by the submodule path; its Go modules (OpenID Connect, JOSE, OAuth 2, MCP SDK, SQLite and their dependencies) are
 in `go.sum` at the versions of its `MANIFEST.md`.
 
 | Artefact | Tag | Commit | Why |
 |---|---|---|---|
-| webmcp-kit | v1.2.0 | b229a7a8e124dd96b1c1cf5568f39a8318394564 | shared foundation |
+| webmcp-kit | v1.2.1 | f77f77c4e48924361f2157dd2bd240c0ab12f778 | shared foundation |
 
 ### 3.0 Web packages taken over from the kit
 
