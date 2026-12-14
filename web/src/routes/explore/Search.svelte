@@ -2,6 +2,7 @@
   // Search (FR-031, FR-032): the agents' search for a person, in the active view, with each result's ranking
   // explained: its rank in every ranker and the factors that changed its score. Changing the view searches again.
   import { Badge, Button, Empty, Field, Icon, PageHead, Skeleton, Status, Tag } from '@webmcp-kit/ui';
+  import { untrack } from 'svelte';
   import ExploreHead from '../../atlas/ExploreHead.svelte';
   import {
     browseHref,
@@ -129,9 +130,25 @@
     if (searched) void run();
   }
 
+  // Choices apply at once once a search has run; typed text waits for Search or Enter, because every search is
+  // recorded in the member's request history and the usage counts (a search per pause would record half sentences).
+  function again() {
+    if (searched) void run();
+  }
+
   function toggleLibrary(name: string, on: boolean) {
     chosen = on ? [...chosen, name] : chosen.filter((c) => c !== name);
+    again();
   }
+
+  // The version picker sets its value from typing too; a changed version is a choice.
+  let lastVersion = '';
+  $effect(() => {
+    const v = languageVersion;
+    if (v === lastVersion) return;
+    lastVersion = v;
+    untrack(again);
+  });
 
   const tone = (m: string | undefined) =>
     m === 'strong' ? 'success' : m === 'related' ? 'info' : m === 'weak' ? 'warning' : 'neutral';
@@ -166,7 +183,7 @@
         </Field>
         <Field label="Kind">
           {#snippet children(f)}
-            <select class="input" id={f.id} aria-describedby={f.describedby} bind:value={kind}>
+            <select class="input" id={f.id} aria-describedby={f.describedby} bind:value={kind} onchange={again}>
               <option value="">Any</option>
               {#each kinds as k (k)}<option value={k}>{k === 'type' ? 'any type' : k}</option>{/each}
             </select>
@@ -174,7 +191,7 @@
         </Field>
         <Field label="Language">
           {#snippet children(f)}
-            <select class="input" id={f.id} aria-describedby={f.describedby} bind:value={language}>
+            <select class="input" id={f.id} aria-describedby={f.describedby} bind:value={language} onchange={again}>
               <option value="">Any</option>
               {#each languages as l (l)}<option value={l}>{languageLabel(l)}</option>{/each}
             </select>

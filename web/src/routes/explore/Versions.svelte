@@ -1,7 +1,9 @@
 <script lang="ts">
   // Versions: what changed between two releases of a library (`?tab=compare&library=&from=&to=`) and where one name
-  // exists across releases (`?tab=history&fqn=`). Both are kept in the address, so a result survives reload and can be
+  // exists across releases (`?tab=history&fqn=`). Both apply live (choices at once, the name after a pause in typing
+  // or on Enter) and are kept in the address without rebuilding the page, so a result survives reload and can be
   // shared; Entry links here pre-filled. Changing the view loads the result again.
+  import { untrack } from 'svelte';
   import { Badge, Button, Empty, Field, PageHead, Skeleton, Status, Tabs, Tag, href, hrefQuery } from '@webmcp-kit/ui';
   import ExploreHead from '../../atlas/ExploreHead.svelte';
   import { browseHref, entryHref, problemText, type ScopeView, type ToolError } from '../../atlas/explore';
@@ -47,8 +49,7 @@
   ];
 
   // The form starts from the address (the page is created anew when the address changes).
-  const address = () => new URLSearchParams(query);
-  const initial = address();
+  const initial = new URLSearchParams(untrack(() => query));
   let library = $state(initial.get('library') ?? '');
   let from = $state(initial.get('from') ?? '');
   let to = $state(initial.get('to') ?? '');
@@ -69,46 +70,48 @@
     return i < 0 ? { fqn: line, signature: '' } : { fqn: line.slice(0, i), signature: line.slice(i + 2) };
   }
 
+  // A later request wins: an answer to an older one is dropped.
+  let seq = 0;
+
   async function load() {
+    const mine = ++seq;
     error = '';
-    const a = address();
     busy = true;
     try {
       if (tab === 'compare') {
-        const lib = a.get('library') ?? '';
-        const f = a.get('from') ?? '';
-        const t = a.get('to') ?? '';
         const [s, d] = await Promise.all([
           api.get<ScopeView>(withView('/scope')),
-          lib && f && t ? api.get<Diff>(withView('/diff', { library: lib, from: f, to: t })) : Promise.resolve(null),
+          library && from && to ? api.get<Diff>(withView('/diff', { library, from, to })) : Promise.resolve(null),
         ]);
+        if (mine !== seq) return;
         scope = s;
         if (d?.error) error = d.error;
         else diff = d;
       } else {
-        const name = a.get('fqn')?.trim() ?? '';
+        const name = fqn.trim();
         if (name) {
           const h = await api.get<{ history?: Place[] } & ToolError>(withView('/history', { fqn: name }));
+          if (mine !== seq) return;
           if (h.error) error = h.error;
           else places = h.history ?? [];
-        }
+        } else places = null;
       }
     } catch (e) {
-      error = problemText(e);
+      if (mine === seq) error = problemText(e);
     } finally {
-      busy = false;
+      if (mine === seq) busy = false;
     }
   }
   void load();
 
-  function compare(e: SubmitEvent) {
-    e.preventDefault();
-    window.location.hash = hrefQuery(['explore', 'versions'], { tab: 'compare', library, from, to });
+  /** remember keeps the current choice in the address without rebuilding the page (no hashchange). */
+  function remember(params: Record<string, string>) {
+    history.replaceState(history.state, '', hrefQuery(['explore', 'versions'], params));
   }
 
-  function lookUp(e: SubmitEvent) {
-    e.preventDefault();
-    window.location.hash = hrefQuery(['explore', 'versions'], { tab: 'history', fqn: fqn.trim() });
+  function compareNow() {
+    remember({ tab: 'compare', library, from, to });
+    if (library && from && to) void load();
   }
 
   function chooseLibrary(e: Event) {
@@ -116,7 +119,27 @@
     const vs = withReleases.find((l) => l.name === library)?.versions.map((v) => v.version) ?? [];
     from = vs.length > 1 ? (vs.at(-2) ?? '') : (vs[0] ?? '');
     to = vs.at(-1) ?? '';
+    compareNow();
   }
+
+  // The name is looked up 250 ms after the last keystroke, or at once on Enter.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function lookUpNow() {
+    clearTimeout(timer);
+    remember({ tab: 'history', fqn: fqn.trim() });
+    if (fqn.trim()) void load();
+    else {
+      seq++;
+      places = null;
+      error = '';
+      busy = false;
+    }
+  }
+  function typed() {
+    clearTimeout(timer);
+    timer = setTimeout(lookUpNow, 250);
+  }
+  $effect(() => () => clearTimeout(timer));
 
   const nothing = $derived(
     diff !== null &&
@@ -138,7 +161,7 @@
         {#snippet action()}<Button icon="library" href={href('libraries')}>Go to libraries</Button>{/snippet}
       </Empty>
     {:else}
-      <form class="form-inline" onsubmit={compare}>
+      <form class="form-inline" aria-label="Compare two releases" onsubmit={(e) => e.preventDefault()}>
         <Field label="Library">
           {#snippet children(f)}
             <select class="input" id={f.id} aria-describedby={f.describedby} value={library} onchange={chooseLibrary}>
@@ -154,6 +177,7 @@
               id={f.id}
               aria-describedby={f.describedby}
               bind:value={from}
+              onchange={compareNow}
               disabled={!releases.length}
             >
               {#each releases as v (v)}<option value={v}>{v}</option>{/each}
@@ -167,13 +191,13 @@
               id={f.id}
               aria-describedby={f.describedby}
               bind:value={to}
+              onchange={compareNow}
               disabled={!releases.length}
             >
               {#each releases as v (v)}<option value={v}>{v}</option>{/each}
             </select>
           {/snippet}
         </Field>
-        <Button icon="git-compare" type="submit" variant="primary" disabled={!library || !from || !to}>Compare</Button>
       </form>
     {/if}
     {#if error}<Status>{error}</Status>{/if}
@@ -256,13 +280,26 @@
       </section>
     {/if}
   {:else}
-    <form class="form-inline" role="search" onsubmit={lookUp}>
-      <Field label="Full name" help="e.g. com.demo.text.TextUtils#colorize">
+    <form class="form-inline" role="search" onsubmit={(e) => e.preventDefault()}>
+      <Field label="Full name" help="e.g. com.demo.text.TextUtils#colorize; looked up as you type.">
         {#snippet children(f)}
-          <input class="input mono" id={f.id} aria-describedby={f.describedby} bind:value={fqn} />
+          <input
+            class="input mono"
+            type="search"
+            id={f.id}
+            aria-describedby={f.describedby}
+            autocomplete="off"
+            bind:value={fqn}
+            oninput={typed}
+            onkeydown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                lookUpNow();
+              }
+            }}
+          />
         {/snippet}
       </Field>
-      <Button icon="history" type="submit" variant="primary" disabled={!fqn.trim()}>Show history</Button>
     </form>
     {#if error}<Status>{error}</Status>{/if}
     {#if busy}
