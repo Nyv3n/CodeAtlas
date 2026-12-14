@@ -189,7 +189,7 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	guard := handlers.CSRFGuard(base, box)
 	d := handlers.Deps{
 		RP: oidc.New(oidc.Config{Issuer: k.OIDC.Issuer, ClientID: k.OIDC.ClientID, ClientSecret: k.OIDC.ClientSecret,
-			RedirectURL: base + "/auth/callback"}),
+			RedirectURL: base + "/auth/callback", SwitchPrompt: k.OIDC.SwitchPrompt}),
 		Box: box, Sessions: sessions, Allow: a.Allow, CSRF: guard, Audit: a.Audit, Pages: pages,
 		Brand: Brand, PublicURL: base, Log: a.Log,
 	}
