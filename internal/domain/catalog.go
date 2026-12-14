@@ -150,3 +150,22 @@ const (
 	JobDone    = "done"
 	JobFailed  = "failed"
 )
+
+// SourceHost is a Git host an administrator permitted for fetching; internal hosts may resolve to private addresses.
+type SourceHost struct {
+	Host     string `json:"host"`
+	Platform string `json:"platform"` // github, gitlab, gitea
+	Internal bool   `json:"internal"`
+	AddedAt  int64  `json:"added_at"`
+}
+
+// Platforms are the Git platforms a source host can be.
+var Platforms = []string{"github", "gitlab", "gitea"}
+
+// SourceLink is a library's linked repository with its sealed access token (never shown).
+type SourceLink struct {
+	LibraryID   int64
+	URL         string
+	TokenSealed []byte // nil when the person who entered it lost access
+	State       string
+}

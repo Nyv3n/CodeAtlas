@@ -77,6 +77,8 @@ type Options struct {
 	Now func() time.Time
 	// Embedder embeds entries and requests (nil: keyword and signature ranking only).
 	Embedder embed.Embedder
+	// ForgeClient replaces the egress-guarded client for Git hosts (tests only; nil in the service).
+	ForgeClient *http.Client
 }
 
 // App is the wired service.
@@ -188,10 +190,13 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	ix := index.DB{Tx: a.DB, R: a.DB.R}
 	a.Jobs = &service.Jobs{St: atlas, Index: ix, Emb: o.Embedder, Limits: c.Limits, Dir: filepath.Join(k.DataDir, "jobs"),
 		Log: a.Log, Now: o.Now}
+	forge := &service.Forge{St: atlas, Catalog: catalog, Jobs: a.Jobs, Box: box, Client: o.ForgeClient}
+	a.Jobs.Fetch = forge
+	indexing := &service.Indexing{Cred: creds, Jobs: a.Jobs, Index: ix, Emb: o.Embedder, Now: o.Now}
+	rest.Sources{C: creds, F: forge}.Register(mux)
 	if err := a.Jobs.Start(context.Background(), c.IndexJobs); err != nil {
 		return err
 	}
-	indexing := &service.Indexing{Cred: creds, Jobs: a.Jobs, Index: ix, Emb: o.Embedder, Now: o.Now}
 	rest.Index{C: creds, Ix: indexing, Limits: c.Limits}.Register(mux)
 	rest.Uploads{C: creds, Ix: indexing}.Register(mux)
 	rest.RegisterFallback(mux)
