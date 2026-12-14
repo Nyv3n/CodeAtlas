@@ -1,5 +1,16 @@
 <script lang="ts">
-  import { AppShell, Button, Empty, Icon, PageHead, Skeleton, SignInCard, Tabs } from '@webmcp-kit/ui';
+  import {
+    AppShell,
+    Button,
+    Empty,
+    Icon,
+    PageHead,
+    Skeleton,
+    SignInCard,
+    Tabs,
+    errorText,
+    toast,
+  } from '@webmcp-kit/ui';
   import { href, matchRoute } from '@webmcp-kit/ui/lib/router';
   import type { Component } from 'svelte';
   import { lead, logo, productName } from './brand';
@@ -68,6 +79,14 @@
     else if (!account) document.title = `Sign in · ${productName}`;
   });
 
+  async function signOutOrSay(): Promise<void> {
+    try {
+      await signOut();
+    } catch (err) {
+      toast(`We could not sign you out: ${errorText(err)} You are still signed in; try again.`, 'error');
+    }
+  }
+
   void start();
 </script>
 
@@ -84,7 +103,7 @@
     account={{ name: account.name, email: account.email, admin: account.admin }}
     adminMenu={adminPages.map(({ label, icon, href }) => ({ label, icon, href }))}
     {routeKey}
-    onsignout={() => void signOut()}
+    onsignout={() => void signOutOrSay()}
   >
     {#snippet accountMenu(close)}
       <a
