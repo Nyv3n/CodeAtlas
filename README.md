@@ -11,7 +11,7 @@ Built on [webmcp-kit](https://github.com/Nyv3n/webmcp-kit) `v1.1.0`, pinned as t
 
 | | |
 |---|---|
-| **Docker** | Docker Engine with Compose v2 (Docker Desktop on Windows and macOS). |
+| **Docker** | Docker Engine with Compose v2 (Docker Desktop on Windows and macOS). That is all the setup needs: Go, Node and pnpm are only for development (see [Develop](#develop)). |
 | **Internet during the build** | The build fetches the base images, the Go and npm packages, ONNX Runtime and the embedding model, each checked against a pinned hash or digest (`requirements/MANIFEST.md`). The running service contacts only the identity provider and the Git hosts an administrator permits. |
 | **An OpenID Connect client** | For Google: a free OAuth client, see [below](#the-google-oauth-client). |
 | **An address** | This machine only, a host name with automatic or your own certificates, or a host name behind your own reverse proxy. |
@@ -41,6 +41,11 @@ emails and how HTTPS is done:
 The setup remembers finished steps; run it again to continue after an interruption. `--status` shows them,
 `--redo <step>` repeats one (`kit docker settings secrets images check start`), `--reset` removes the settings,
 secrets and state (never the data volume).
+
+The image's build inputs (the pnpm executable, the Go vendor directory and the pnpm store) come from Go, Node and
+pnpm on this machine when they are installed in the pinned versions, otherwise from short-lived containers of the
+build's own pinned node and golang images; the output names the source of each. `--container-inputs` uses the
+containers even when the tools are installed. Either way the image is the same.
 
 ### The Google OAuth client
 
@@ -143,7 +148,8 @@ start and every hour.
 
 ## Develop
 
-Go 1.27.4, Node 26.14.0, pnpm 12.26.0 and golangci-lint 2.15.0 (exact pins in `requirements/MANIFEST.md`).
+Only for development, not for setting up: Go 1.27.4, Node 26.14.0, pnpm 12.26.0 and golangci-lint 2.15.0 (exact
+pins in `requirements/MANIFEST.md`).
 
 ```sh
 pnpm install --frozen-lockfile
