@@ -52,6 +52,7 @@ var routeDocs = map[string]routeDoc{
 	"POST /api/v1/libraries":                                         {"Create a library; you become its owner", accessSignedIn},
 	"GET /api/v1/libraries/{id}":                                     {"Library detail with your rights", accessReader},
 	"PATCH /api/v1/libraries/{id}":                                   {"Rename a library", accessManager},
+	"GET /api/v1/libraries/{id}/name-check":                          {"Check a new name before renaming (what the rename would answer; writes nothing)", accessManager},
 	"DELETE /api/v1/libraries/{id}":                                  {"Delete a library with its releases, notes and descriptions", accessManager},
 	"GET /api/v1/libraries/{id}/releases":                            {"Indexed releases, oldest first", accessReader},
 	"PATCH /api/v1/libraries/{id}/releases/{version}":                {"Set a release's language version", accessMaintainer},

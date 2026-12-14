@@ -20,8 +20,38 @@
     renaming = true;
   }
 
+  // Live check while typing (debounced): the server answers what the rename would, without renaming.
+  const checkDelay = 300;
+  let checkTimer: ReturnType<typeof setTimeout> | undefined;
+  let checkSeq = 0;
+  function stopCheck() {
+    clearTimeout(checkTimer);
+    checkSeq++;
+  }
+  $effect(() => stopCheck);
+  function closeRename() {
+    stopCheck();
+    renaming = false;
+  }
+  function scheduleCheck() {
+    clearTimeout(checkTimer);
+    const seq = ++checkSeq;
+    const wanted = name.trim();
+    if (error.field === 'name') error = { field: '', text: '' };
+    if (!wanted || wanted === lib.name) return;
+    checkTimer = setTimeout(async () => {
+      try {
+        await api.get(`/libraries/${lib.id}/name-check?name=${encodeURIComponent(wanted)}`);
+      } catch (err) {
+        const found = formError(err, ['name']);
+        if (seq === checkSeq && found.field === 'name') error = found;
+      }
+    }, checkDelay);
+  }
+
   async function rename(e: SubmitEvent) {
     e.preventDefault();
+    stopCheck();
     busy = true;
     error = { field: '', text: '' };
     try {
@@ -98,7 +128,7 @@
 </section>
 
 {#if renaming}
-  <Dialog open title="Rename library" size="sm" onclose={() => (renaming = false)}>
+  <Dialog open title="Rename library" size="sm" onclose={closeRename}>
     <form id="{uid}-rename" class="stack" onsubmit={rename}>
       <Field label="Name" help="Letters, digits, '.', '_' or '-'." error={error.field === 'name' ? error.text : ''}>
         {#snippet children(f)}
@@ -110,14 +140,23 @@
             autocomplete="off"
             required
             bind:value={name}
+            oninput={scheduleCheck}
           />
         {/snippet}
       </Field>
       {#if error.text && !error.field}<Status>{error.text}</Status>{/if}
     </form>
     {#snippet actions()}
-      <Button icon="x" onclick={() => (renaming = false)}>Cancel</Button>
-      <Button icon="pencil" variant="primary" type="submit" form="{uid}-rename" disabled={busy}>Rename</Button>
+      <Button icon="x" onclick={closeRename}>Cancel</Button>
+      <Button
+        icon="pencil"
+        variant="primary"
+        type="submit"
+        form="{uid}-rename"
+        disabled={busy || error.field === 'name'}
+      >
+        Rename
+      </Button>
     {/snippet}
   </Dialog>
 {/if}

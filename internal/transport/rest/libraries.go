@@ -21,6 +21,7 @@ func (h Libraries) Register(mux *http.ServeMux) {
 	httpx.HandleFunc(mux, "POST /api/v1/libraries", handle(h.create))
 	httpx.HandleFunc(mux, "GET /api/v1/libraries/{id}", handle(h.get))
 	httpx.HandleFunc(mux, "PATCH /api/v1/libraries/{id}", handle(h.rename))
+	httpx.HandleFunc(mux, "GET /api/v1/libraries/{id}/name-check", handle(h.nameCheck))
 	httpx.HandleFunc(mux, "DELETE /api/v1/libraries/{id}", handle(h.delete))
 	httpx.HandleFunc(mux, "GET /api/v1/libraries/{id}/releases", handle(h.releases))
 	httpx.HandleFunc(mux, "PATCH /api/v1/libraries/{id}/releases/{version}", handle(h.patchRelease))
@@ -100,6 +101,24 @@ func (h Libraries) rename(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, v)
+	return nil
+}
+
+// nameCheck answers 200 {"name", "available": true} when a rename to ?name= would pass, else the rename's problem.
+func (h Libraries) nameCheck(w http.ResponseWriter, r *http.Request) error {
+	m, err := caller(h.C, r)
+	if err != nil {
+		return err
+	}
+	id, err := pathID(r, "id", errNoLibrary)
+	if err != nil {
+		return err
+	}
+	name := r.URL.Query().Get("name")
+	if err := h.C.CheckLibraryName(r.Context(), m, id, name); err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"name": name, "available": true})
 	return nil
 }
 

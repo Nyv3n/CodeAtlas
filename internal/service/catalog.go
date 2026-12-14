@@ -33,6 +33,7 @@ type CatalogStore interface {
 	SearchMembers(ctx context.Context, q string, limit int) ([]domain.Candidate, error)
 	CreateLibrary(ctx context.Context, tx *sql.Tx, owner int64, name, language string, now int64) (int64, error)
 	RenameLibrary(ctx context.Context, tx *sql.Tx, id int64, name string) error
+	LibraryNameInUse(ctx context.Context, owner, except int64, name string) (bool, error)
 	DeleteLibrary(ctx context.Context, tx *sql.Tx, id int64) error
 	DeleteRelease(ctx context.Context, tx *sql.Tx, library int64, version string) (bool, error)
 	SetReleaseLanguageVersion(ctx context.Context, tx *sql.Tx, library int64, version, lv string) error
@@ -321,6 +322,26 @@ func (c *Catalog) RenameLibrary(ctx context.Context, m domain.Member, id int64, 
 		return LibraryView{}, err
 	}
 	return c.view(ctx, m, li, g)
+}
+
+// CheckLibraryName answers what renaming the library to name would answer (not manageable, bad format, taken by
+// another library of the owner), without writing anything: the rename dialog's live check.
+func (c *Catalog) CheckLibraryName(ctx context.Context, m domain.Member, id int64, name string) error {
+	li, err := c.needManage(ctx, m, id)
+	if err != nil {
+		return err
+	}
+	if err := checkName(name); err != nil {
+		return err
+	}
+	used, err := c.St.LibraryNameInUse(ctx, li.Owner.ID, id, name)
+	if err != nil {
+		return err
+	}
+	if used {
+		return nameTaken(name)
+	}
+	return nil
 }
 
 // DeleteLibrary removes a library with everything in it (owner or administrator).

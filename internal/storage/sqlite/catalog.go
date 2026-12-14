@@ -190,6 +190,14 @@ func (st *Store) RenameLibrary(ctx context.Context, tx *sql.Tx, id int64, name s
 	return conflict(err)
 }
 
+// LibraryNameInUse reports whether the owner has another library with this name (the UNIQUE (owner_id, name) rule).
+func (st *Store) LibraryNameInUse(ctx context.Context, owner, except int64, name string) (bool, error) {
+	var n int
+	err := st.db.R.QueryRowContext(ctx, `SELECT count(*) FROM libraries WHERE owner_id = ? AND name = ? AND id <> ?`,
+		owner, name, except).Scan(&n)
+	return n > 0, err
+}
+
 func ftsTable(library int64) string { return "fts_" + strconv.FormatInt(library, 10) }
 
 // DeleteLibrary removes a library with its releases, entries, vectors, hints and keyword table.
