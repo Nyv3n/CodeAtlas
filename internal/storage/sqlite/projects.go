@@ -135,11 +135,15 @@ func (st *Store) Workspace(ctx context.Context, project, account int64) (int64, 
 // was last written by the hook, or a hook request is still in the log.
 func (st *Store) HookSeen(ctx context.Context, project, account int64) (bool, error) {
 	var seen bool
-	err := st.db.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM versions v JOIN libraries l ON l.id = v.lib_id
-			WHERE l.kind = 'workspace' AND l.owner_id = ?1 AND l.workspace_project_id = ?2 AND v.channel = 'hook')
-		OR EXISTS (SELECT 1 FROM requests WHERE account_id = ?1 AND project_id = ?2 AND channel = 'hook')`, account, project).Scan(&seen)
+	err := st.db.R.QueryRowContext(ctx, hookSeenSQL, account, project).Scan(&seen)
 	return seen, err
 }
+
+// hookSeenSQL runs for every agent request (the connect briefing): both halves are index lookups, the second
+// through the partial index req_hook.
+const hookSeenSQL = `SELECT EXISTS (SELECT 1 FROM versions v JOIN libraries l ON l.id = v.lib_id
+		WHERE l.kind = 'workspace' AND l.owner_id = ?1 AND l.workspace_project_id = ?2 AND v.channel = 'hook')
+	OR EXISTS (SELECT 1 FROM requests WHERE account_id = ?1 AND project_id = ?2 AND channel = 'hook')`
 
 // CreateProject adds a project; ErrConflict when the owner already has one with that name.
 func (st *Store) CreateProject(ctx context.Context, tx *sql.Tx, owner int64, name, slug, language string, lv *string, now int64) (int64, error) {
