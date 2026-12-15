@@ -59,7 +59,7 @@ func DefaultChannels(vs index.Vectors) []Channel {
 	}
 	out = append(out, keyword{})
 	if hasDesc {
-		out = append(out, semantic{desc})
+		out = append(out, description{desc})
 	}
 	return append(out, signature{})
 }
@@ -84,34 +84,36 @@ func (c sketchText) Rank(ctx context.Context, r *searchRun, q any) ([]int64, err
 	return r.byVector(ctx, c.kind, q.(string))
 }
 
-// semantic compares the query with the entries' vectors, when no code was sent.
-type semantic struct{ kind index.VectorKind }
+// description compares the query, the behaviour in plain language, with the entries' descriptions: the doc
+// comment's prose or a submitted description, then the queries the entry answered. An entry without any has no
+// vector here and is found by the other channels.
+type description struct{ kind index.VectorKind }
 
-func (semantic) Name() string                 { return "semantic" }
-func (semantic) Weight() float64              { return RankerWeights["semantic"] }
-func (c semantic) Indexes() *index.VectorKind { return &c.kind }
-func (semantic) Ask(a *Asked) (any, bool) {
-	if a.Query == "" || a.Code != "" {
-		return nil, false
-	}
-	return a.RawQuery, true
-}
+func (description) Name() string                 { return "description" }
+func (description) Weight() float64              { return RankerWeights["description"] }
+func (c description) Indexes() *index.VectorKind { return &c.kind }
+func (description) Ask(a *Asked) (any, bool)     { return a.RawQuery, a.Query != "" }
 
-func (c semantic) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
+func (c description) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
 	return r.byVector(ctx, c.kind, q.(string))
 }
 
-// keyword matches the query's words against name words, signature, doc comment and context (BM25).
+// keyword matches the query's words and the identifiers of the code sketch against name words, signature, doc
+// comment and context (BM25, no model).
 type keyword struct{}
 
 func (keyword) Name() string               { return "keyword" }
 func (keyword) Weight() float64            { return 1 }
 func (keyword) Indexes() *index.VectorKind { return nil }
 func (keyword) Ask(a *Asked) (any, bool) {
-	if a.Query == "" {
+	text := a.RawQuery
+	if words := CodeWords(a.Code); len(words) > 0 {
+		text += " " + strings.Join(words, " ")
+	}
+	if strings.TrimSpace(text) == "" {
 		return nil, false
 	}
-	fq := FTSQuery(a.RawQuery)
+	fq := FTSQuery(text)
 	a.Info["fts_query"] = fq
 	return fq, fq != ""
 }

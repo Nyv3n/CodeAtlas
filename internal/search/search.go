@@ -16,11 +16,11 @@ import (
 	"codeatlas/internal/index"
 )
 
-// RankerWeights weight the rankers in the fusion: the embedding ranker (of the sketch, else of the query) counts 3x a plain ranker; a code sketch
-// carries the intent and a concrete shape, and with descriptions a plain query's embedding is as reliable. Tuned in
-// the proof of concept on 16 hand-written cases (sketch MRR 0.66 → 0.83; semantic x3 with descriptions: query MRR
-// 0.80 → 0.86).
-var RankerWeights = map[string]float64{"sketch": 3, "semantic": 3}
+// RankerWeights are how often a channel's ranks count in the fusion; a channel not named counts once. The vector
+// channels count three times: a description or a code sketch carries the intent, a keyword or a type shape only
+// agrees with it. The values are the ones tuned in the proof of concept on 16 hand-written cases (sketch MRR
+// 0.66 → 0.83, query MRR 0.80 → 0.86); they are kept until measurements on private code show a clear difference.
+var RankerWeights = map[string]float64{"sketch": 3, "description": 3}
 
 // SignatureScanMax is the number of in-scope entries up to which the signature ranker scores every callable; above
 // it, only the other rankers' candidates (D-033). A variable so tests can lower it.
@@ -236,6 +236,46 @@ var (
 		"by": true, "as": true, "be": true, "are": true, "how": true, "do": true, "i": true, "me": true, "my": true,
 		"get": true, "set": true}
 )
+
+// MaxCodeWords bounds the words the keyword channel takes from a code sketch.
+const MaxCodeWords = 40
+
+var (
+	codeIdent = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
+	codeStop  = map[string]bool{}
+)
+
+func init() {
+	// keywords and literals of Java and C#, and the types every signature names
+	for _, w := range strings.Fields(`abstract as assert async await base bool boolean break byte case catch char checked
+		class const continue decimal default delegate do double else enum event explicit extends extern false final
+		finally fixed float for foreach goto if implements implicit import in instanceof int interface internal is lock
+		long namespace native new null object operator out override package params private protected public readonly
+		record ref return sbyte sealed short sizeof stackalloc static strictfp string struct super switch synchronized
+		this throw throws transient true try typeof uint ulong unchecked unsafe ushort using var virtual void volatile
+		while yield integer`) {
+		codeStop[w] = true
+	}
+}
+
+// CodeWords are the words of the identifiers in a code sketch, lower-case and split at identifier boundaries,
+// without language keywords, in order of first appearance, at most MaxCodeWords.
+func CodeWords(code string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, id := range codeIdent.FindAllString(code, -1) {
+		for _, w := range strings.Fields(index.SplitIdent(id)) {
+			if len(w) < 2 || codeStop[w] || seen[w] {
+				continue
+			}
+			seen[w] = true
+			if out = append(out, w); len(out) == MaxCodeWords {
+				return out
+			}
+		}
+	}
+	return out
+}
 
 // FTSQuery turns a request into an FTS5 query: its words, split at identifier boundaries, OR-ed.
 func FTSQuery(text string) string {
