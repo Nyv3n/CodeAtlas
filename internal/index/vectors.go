@@ -49,13 +49,13 @@ func (vs Vectors) Kind(channel string) (VectorKind, bool) {
 
 const publicWhere = `s.visibility IN ('public','protected')`
 
-// LegacyVectors is the one vector per entry of the search as it was: the entry's facts, description and aliases
-// in one English text.
-func LegacyVectors(emb embed.Embedder) Vectors {
-	if emb == nil {
-		return nil
+// NewVectors are the vector kinds of the search: descriptions, made by the text model (nil: none).
+func NewVectors(text embed.Embedder) Vectors {
+	var vs Vectors
+	if text != nil {
+		vs = append(vs, VectorKind{Channel: ChannelDescription, Emb: text, Recipe: "prose-1", Where: publicWhere, Text: DescriptionText})
 	}
-	return Vectors{{Channel: ChannelDescription, Emb: emb, Recipe: "facts-1", Where: publicWhere, Text: EmbedText}}
+	return vs
 }
 
 func (k VectorKind) missingSQL(sel string) string {
@@ -161,5 +161,36 @@ func VectorBytes(v []float32) []byte {
 func VectorOf(b []byte, dst []float32) {
 	for i := range dst {
 		dst[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[4*i:]))
+	}
+}
+
+// EmbedStale makes the missing and stale vectors of every library, one library after the other; it is what brings
+// an index made by an older version up to the current models and recipes while the service runs. Search keeps
+// working meanwhile: an entry is found through the vectors it already has and through the channels without a
+// model. report is told each library that needed vectors and how many it got.
+func EmbedStale(ctx context.Context, db DB, vs Vectors, report func(lib int64, embedded int, err error)) {
+	if len(vs) == 0 {
+		return
+	}
+	libs, err := queryIDs(ctx, db.R, `SELECT id FROM libraries ORDER BY id`)
+	if err != nil {
+		report(0, 0, err)
+		return
+	}
+	for _, lib := range libs {
+		if ctx.Err() != nil {
+			return
+		}
+		n, err := MissingVectors(ctx, db.R, vs, lib)
+		if err == nil && n == 0 {
+			continue
+		}
+		if err == nil {
+			n, err = EmbedMissing(ctx, db, vs, lib)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		report(lib, n, err)
 	}
 }

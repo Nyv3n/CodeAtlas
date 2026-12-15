@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Nyv3n/webmcp-kit/audit"
@@ -211,7 +212,7 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	rest.Libraries{C: catalog}.Register(mux)
 	rest.Projects{C: creds}.Register(mux)
 	ix := index.DB{Tx: a.DB, R: a.DB.R}
-	vectors := index.LegacyVectors(o.Embedder)
+	vectors := index.NewVectors(o.Embedder)
 	a.Jobs = &service.Jobs{St: atlas, Index: ix, Vectors: vectors, Limits: c.Limits, Dir: filepath.Join(k.DataDir, "jobs"),
 		Log: a.Log, Now: o.Now}
 	forge := &service.Forge{St: atlas, Catalog: catalog, Jobs: a.Jobs, Box: box, Client: o.ForgeClient}
@@ -231,7 +232,22 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 		}}
 	hctx, stop := context.WithCancel(context.Background())
 	a.stop, a.done = stop, make(chan struct{})
-	go func() { defer close(a.done); a.house.Every(hctx, HousekeepingInterval) }()
+	go func() {
+		defer close(a.done)
+		// vectors an older version made, or that a stopped job left out, are made in the background
+		var stale sync.WaitGroup
+		stale.Go(func() {
+			index.EmbedStale(hctx, ix, vectors, func(lib int64, n int, err error) {
+				if err != nil {
+					a.Log.Error("making missing vectors failed", "library", lib, "error", err.Error())
+					return
+				}
+				a.Log.Info("made missing vectors", "library", lib, "entries", n)
+			})
+		})
+		a.house.Every(hctx, HousekeepingInterval)
+		stale.Wait()
+	}()
 	rest.Index{C: creds, Ix: indexing, Limits: c.Limits}.Register(mux)
 	rest.Uploads{C: creds, Ix: indexing}.Register(mux)
 	rest.RegisterFallback(mux)

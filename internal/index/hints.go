@@ -10,45 +10,10 @@ import (
 	"time"
 )
 
-// maxEmbedText bounds the text an entry's vector is made from, in characters.
-const maxEmbedText = 1500
-
 // DB is the index database: write transactions and the read pool (the kit's sqlitex.DB gives both).
 type DB struct {
 	Tx Txer
 	R  *sql.DB
-}
-
-// EmbedText is what an entry's vector is made from: the queries it answered and its description first, then the facts.
-func EmbedText(ctx context.Context, db *sql.DB, id int64) (string, error) {
-	var searchText, key string
-	var lib int64
-	if err := db.QueryRowContext(ctx, `SELECT search_text, key, lib_id FROM symbols WHERE id = ?`, id).Scan(&searchText, &key, &lib); err != nil {
-		return "", err
-	}
-	desc, err := Summary(ctx, db, id)
-	if err != nil {
-		return "", err
-	}
-	aliases, err := queryAliases(ctx, db, lib, key)
-	if err != nil {
-		return "", err
-	}
-	var head []string
-	if len(aliases) > 0 {
-		head = append(head, "Used for: "+strings.Join(aliases, "; ")+".")
-	}
-	if desc != "" {
-		head = append(head, desc)
-	}
-	text := searchText
-	if h := strings.Join(head, " "); h != "" {
-		text = h + " " + searchText
-	}
-	if r := []rune(text); len(r) > maxEmbedText {
-		text = string(r[:maxEmbedText])
-	}
-	return text, nil
 }
 
 // Summary is the description of an entry ("" when none): written by an agent, a hint, never a fact.

@@ -139,9 +139,12 @@ func (e *ONNX) Model() string { return "bge-small-en-v1.5" }
 // Dim implements Embedder.
 func (e *ONNX) Dim() int { return Dim }
 
+// QueryPrefix is what bge-small-en-v1.5 expects in front of a short request that is compared with longer passages.
+const QueryPrefix = "Represent this sentence for searching relevant passages: "
+
 // Query implements Embedder.
 func (e *ONNX) Query(text string) ([]float32, error) {
-	v, err := e.Embed([]string{text})
+	v, err := e.Embed([]string{QueryPrefix + text})
 	if err != nil {
 		return nil, err
 	}
