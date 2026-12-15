@@ -77,8 +77,9 @@ type Options struct {
 	Ready []func(context.Context) error
 	// Now is the clock (default time.Now).
 	Now func() time.Time
-	// Embedder embeds entries and requests (nil: keyword and signature ranking only).
-	Embedder embed.Embedder
+	// Embedder is the text model, for descriptions and plain-language requests; CodeEmbedder the code model, for
+	// method bodies, code sketches and requests against bodies. Without one, its channels are left out.
+	Embedder, CodeEmbedder embed.Embedder
 	// ForgeClient replaces the egress-guarded client for Git hosts (tests only; nil in the service).
 	ForgeClient *http.Client
 }
@@ -212,7 +213,7 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	rest.Libraries{C: catalog}.Register(mux)
 	rest.Projects{C: creds}.Register(mux)
 	ix := index.DB{Tx: a.DB, R: a.DB.R}
-	vectors := index.NewVectors(o.Embedder)
+	vectors := index.NewVectors(o.Embedder, o.CodeEmbedder)
 	a.Jobs = &service.Jobs{St: atlas, Index: ix, Vectors: vectors, Limits: c.Limits, Dir: filepath.Join(k.DataDir, "jobs"),
 		Log: a.Log, Now: o.Now}
 	forge := &service.Forge{St: atlas, Catalog: catalog, Jobs: a.Jobs, Box: box, Client: o.ForgeClient}

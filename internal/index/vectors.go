@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"math"
+	"strings"
 
 	"codeatlas/internal/embed"
 )
@@ -12,6 +13,7 @@ import (
 // The channels that keep a vector per entry.
 const (
 	ChannelDescription = "description"
+	ChannelBody        = "body"
 )
 
 // EmbedBatch is how many entries are embedded per write transaction.
@@ -47,15 +49,35 @@ func (vs Vectors) Kind(channel string) (VectorKind, bool) {
 	return VectorKind{}, false
 }
 
-const publicWhere = `s.visibility IN ('public','protected')`
+// visibleWhere selects the entries a search can return: the public and protected ones, and in a project's own
+// working copy every entry, so a private helper is found before it is written again.
+const visibleWhere = `(s.visibility IN ('public','protected') OR l.kind = 'workspace')`
 
-// NewVectors are the vector kinds of the search: descriptions, made by the text model (nil: none).
-func NewVectors(text embed.Embedder) Vectors {
+// NewVectors are the vector kinds of the search: descriptions, made by the text model, and method bodies, made by
+// the code model. A nil model leaves its kind out.
+func NewVectors(text, code embed.Embedder) Vectors {
 	var vs Vectors
 	if text != nil {
-		vs = append(vs, VectorKind{Channel: ChannelDescription, Emb: text, Recipe: "prose-1", Where: publicWhere, Text: DescriptionText})
+		vs = append(vs, VectorKind{Channel: ChannelDescription, Emb: text, Recipe: "prose-1", Where: visibleWhere, Text: DescriptionText})
+	}
+	if code != nil {
+		vs = append(vs, VectorKind{Channel: ChannelBody, Emb: code, Recipe: "source-1",
+			Where: visibleWhere + ` AND s.kind IN ('method','constructor')`, Text: BodyText})
 	}
 	return vs
+}
+
+// BodyText is what a method's body vector is made from: its source as extracted, declaration and body, without the
+// doc comment. "" for a declaration without a body (an abstract or interface method), which has no code to compare.
+func BodyText(ctx context.Context, db *sql.DB, id int64) (string, error) {
+	var src string
+	if err := db.QueryRowContext(ctx, `SELECT source FROM symbols WHERE id = ?`, id).Scan(&src); err != nil {
+		return "", err
+	}
+	if !strings.Contains(src, "{") && !strings.Contains(src, "=>") {
+		return "", nil
+	}
+	return src, nil
 }
 
 func (k VectorKind) missingSQL(sel string) string {

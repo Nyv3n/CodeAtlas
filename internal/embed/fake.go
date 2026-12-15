@@ -24,11 +24,17 @@ type Embedder interface {
 }
 
 // Fake is the deterministic stand-in for tests and demo data: a normalised bag of hashed words, so texts that
-// share words are close. It equals the Python-era FakeEmbedder value for value.
-type Fake struct{}
+// share words are close. It equals the Python-era FakeEmbedder value for value. Name tells two fakes apart, as two
+// models are ("" is "fake").
+type Fake struct{ Name string }
 
 // Model implements Embedder.
-func (Fake) Model() string { return "fake" }
+func (f Fake) Model() string {
+	if f.Name != "" {
+		return f.Name
+	}
+	return "fake"
+}
 
 // Dim implements Embedder.
 func (Fake) Dim() int { return Dim }

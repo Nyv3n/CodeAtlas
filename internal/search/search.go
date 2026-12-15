@@ -13,6 +13,7 @@ import (
 	"sync"
 	"unicode"
 
+	"codeatlas/internal/domain"
 	"codeatlas/internal/index"
 )
 
@@ -20,7 +21,7 @@ import (
 // channels count three times: a description or a code sketch carries the intent, a keyword or a type shape only
 // agrees with it. The values are the ones tuned in the proof of concept on 16 hand-written cases (sketch MRR
 // 0.66 → 0.83, query MRR 0.80 → 0.86); they are kept until measurements on private code show a clear difference.
-var RankerWeights = map[string]float64{"sketch": 3, "description": 3}
+var RankerWeights = map[string]float64{"code": 3, "description": 3}
 
 // SignatureScanMax is the number of in-scope entries up to which the signature ranker scores every callable; above
 // it, only the other rankers' candidates (D-033). A variable so tests can lower it.
@@ -570,7 +571,14 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 	where := []string{"sv.version_id IN " + idList(rq.ids)}
 	var args []any
 	if !q.IncludePrivate {
-		where = append(where, "s.visibility IN ('public','protected')")
+		// a project's own working copy is searched whole: a private helper there is found before it is written again
+		var own []int64
+		for _, en := range rq.all {
+			if en.Alias == domain.WorkspaceAlias {
+				own = append(own, en.LibraryID)
+			}
+		}
+		where = append(where, "(s.visibility IN ('public','protected') OR s.lib_id IN "+idList(own)+")")
 	}
 	if q.Kind != "" {
 		var kinds []string

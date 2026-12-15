@@ -44,6 +44,9 @@ type tokenizerFile struct {
 	} `json:"normalizer"`
 }
 
+// Pad is the id of the padding token.
+func (wp *WordPiece) Pad() int64 { return wp.PAD }
+
 // LoadWordPiece reads a tokenizer.json of a BERT WordPiece model.
 func LoadWordPiece(path string) (*WordPiece, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // the model directory is operator configuration

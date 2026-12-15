@@ -49,38 +49,48 @@ func (r Registry) For(language string) []Channel {
 	return r.Default
 }
 
-// DefaultChannels are the channels of every language so far, in the order they run; the signature channel comes
-// last because in a large scope it scores only the other channels' candidates.
+// DefaultChannels are the channels of every language so far, in the order they run: each input is compared with
+// material of its own kind. The code model is a multi-language one, so the same channels serve Java and C#. The
+// signature channel comes last because in a large scope it scores only the other channels' candidates.
 func DefaultChannels(vs index.Vectors) []Channel {
 	var out []Channel
 	desc, hasDesc := vs.Kind(index.ChannelDescription)
-	if hasDesc {
-		out = append(out, sketchText{desc})
+	body, hasBody := vs.Kind(index.ChannelBody)
+	if hasBody {
+		out = append(out, code{body})
 	}
-	out = append(out, keyword{})
 	if hasDesc {
 		out = append(out, description{desc})
+	}
+	out = append(out, keyword{})
+	if hasBody {
+		out = append(out, queryCode{body})
 	}
 	return append(out, signature{})
 }
 
-// sketchText compares the code sketch, read as plain text with the query in front, with the entries' vectors.
-type sketchText struct{ kind index.VectorKind }
+// code compares the code sketch with method bodies, both read by the code model.
+type code struct{ kind index.VectorKind }
 
-func (sketchText) Name() string                 { return "sketch" }
-func (sketchText) Weight() float64              { return RankerWeights["sketch"] }
-func (c sketchText) Indexes() *index.VectorKind { return &c.kind }
-func (sketchText) Ask(a *Asked) (any, bool) {
-	if a.Code == "" {
-		return nil, false
-	}
-	if a.Query != "" {
-		return a.Query + "\n" + a.Code, true
-	}
-	return a.Code, true
+func (code) Name() string                 { return "code" }
+func (code) Weight() float64              { return RankerWeights["code"] }
+func (c code) Indexes() *index.VectorKind { return &c.kind }
+func (code) Ask(a *Asked) (any, bool)     { return a.Code, a.Code != "" }
+
+func (c code) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
+	return r.byVector(ctx, c.kind, q.(string))
 }
 
-func (c sketchText) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
+// queryCode compares the query, the behaviour in plain language, with method bodies: it finds a method that has no
+// description by what its code does.
+type queryCode struct{ kind index.VectorKind }
+
+func (queryCode) Name() string                 { return "query_code" }
+func (queryCode) Weight() float64              { return 1 }
+func (c queryCode) Indexes() *index.VectorKind { return &c.kind }
+func (queryCode) Ask(a *Asked) (any, bool)     { return a.Query, a.Query != "" }
+
+func (c queryCode) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
 	return r.byVector(ctx, c.kind, q.(string))
 }
 

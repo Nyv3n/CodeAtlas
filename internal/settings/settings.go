@@ -24,8 +24,9 @@ type Limits struct {
 // Config is the effective configuration.
 type Config struct {
 	Kit kitconfig.Kit
-	// ModelDir holds the embedding model and its tokenizer; ORTLibrary is the ONNX Runtime shared library.
-	ModelDir, ORTLibrary string
+	// ModelDir holds the text model and its tokenizer, CodeModelDir the code model and its tokenizer; ORTLibrary is
+	// the ONNX Runtime shared library.
+	ModelDir, CodeModelDir, ORTLibrary string
 	// EmbedThreads bounds the embedder's threads; IndexJobs is the number of indexing jobs run at once.
 	EmbedThreads, IndexJobs int
 	Limits                  Limits
@@ -59,6 +60,7 @@ func Load(env func(string) (string, bool), environ []string) (Config, error) {
 	l.SetDefault("LISTEN_ADDR", "0.0.0.0:8443")
 	c := Config{Kit: kitconfig.LoadKit(l)}
 	c.ModelDir = l.String("MODEL_DIR", "/models")
+	c.CodeModelDir = l.String("CODE_MODEL_DIR", "/models/code")
 	c.ORTLibrary = l.String("ORT_LIBRARY", "/usr/lib/codeatlas/libonnxruntime.so")
 	c.EmbedThreads = l.Int("EMBED_THREADS", max(1, runtime.NumCPU()/2), 1, 1024)
 	c.IndexJobs = l.Int("INDEX_JOBS", 1, 1, 64)
@@ -79,6 +81,7 @@ func (c Config) Effective() []kitconfig.Setting {
 	itoa := strconv.Itoa
 	return append(c.Kit.Effective(),
 		kitconfig.Setting{Name: "ATLAS_MODEL_DIR", Value: c.ModelDir},
+		kitconfig.Setting{Name: "ATLAS_CODE_MODEL_DIR", Value: c.CodeModelDir},
 		kitconfig.Setting{Name: "ATLAS_ORT_LIBRARY", Value: c.ORTLibrary},
 		kitconfig.Setting{Name: "ATLAS_EMBED_THREADS", Value: itoa(c.EmbedThreads)},
 		kitconfig.Setting{Name: "ATLAS_INDEX_JOBS", Value: itoa(c.IndexJobs)},

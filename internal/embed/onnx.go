@@ -17,42 +17,73 @@ import (
 	ort "github.com/yalue/onnxruntime_go"
 )
 
-// Pinned hashes (requirements/MANIFEST.md): the bge-small-en-v1.5 model and the ONNX Runtime 1.31.1 library of the
-// amd64 image. Other architectures have no pinned library yet.
-const (
-	ModelSHA256        = "51f1bd0addd6e859e42c2c8021a5e5461385bb676a649f4b269aa445449f2431"
-	LibrarySHA256AMD64 = "a96f132e5eb5ca04e23a7d2fc1078fb95aa591e8d71d0f237702ece3a1e0f4ea"
-)
+// LibrarySHA256AMD64 is the pinned hash of the ONNX Runtime 1.31.1 library of the amd64 image
+// (requirements/MANIFEST.md). Other architectures have no pinned library yet.
+const LibrarySHA256AMD64 = "a96f132e5eb5ca04e23a7d2fc1078fb95aa591e8d71d0f237702ece3a1e0f4ea"
 
-// Files of the model directory.
-const (
-	ModelFile     = "model_optimized.onnx"
-	TokenizerFile = "tokenizer.json" //nolint:gosec // a file name, not a credential
-)
+// Spec describes a pinned embedding model (requirements/MANIFEST.md): its files, how its text is tokenised and
+// what its vectors are.
+type Spec struct {
+	// Name is the model's name as stored with its vectors.
+	Name string
+	// ModelFile and TokenizerFile are the file names inside the model directory.
+	ModelFile, TokenizerFile string
+	// ModelSHA256 and TokenizerSHA256 are the pinned sha256 values (hex); TokenizerSHA256 may be empty.
+	ModelSHA256, TokenizerSHA256 string
+	// Dim is the vector length; MaxTokens the longest input, markers included.
+	Dim, MaxTokens int
+	// QueryPrefix goes in front of a request text; indexed texts get none.
+	QueryPrefix string
+	// BytePair selects the byte-level BPE tokenizer; otherwise the tokenizer is BERT WordPiece.
+	BytePair bool
+	// BatchSize is the number of texts per model run.
+	BatchSize int
+}
 
-// Config says where the model and the ONNX Runtime library are and which files are allowed.
+// TextModel is bge-small-en-v1.5 (BAAI, MIT; ONNX export by Qdrant): English prose. A short request against a
+// description of a few lines is the matching it was trained for; requests get its search prefix.
+var TextModel = Spec{ //nolint:gosec // G101: pinned file hashes, no credentials
+	Name: "bge-small-en-v1.5", ModelFile: "model_optimized.onnx", TokenizerFile: "tokenizer.json",
+	ModelSHA256: "51f1bd0addd6e859e42c2c8021a5e5461385bb676a649f4b269aa445449f2431",
+	Dim:         384, MaxTokens: 512, BatchSize: 32,
+	QueryPrefix: "Represent this sentence for searching relevant passages: ",
+}
+
+// CodeModel is gte-modernbert-base (Alibaba-NLP, Apache-2.0; the publisher's own ONNX export): source code of
+// several languages and plain-language requests against it. No prefix.
+var CodeModel = Spec{ //nolint:gosec // G101: pinned file hashes, no credentials
+	Name: "gte-modernbert-base", ModelFile: "model.onnx", TokenizerFile: "tokenizer.json",
+	ModelSHA256:     "947f31df7effaeec4edb57c50e4ed7e0f2034d9336063f92615b92e3e0d24d78",
+	TokenizerSHA256: "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30",
+	Dim:             768, MaxTokens: 512, BatchSize: 8, BytePair: true,
+}
+
+// Config says which model to load from where, and with which ONNX Runtime library.
 type Config struct {
-	// ModelDir holds ModelFile and TokenizerFile.
+	// Spec is the model; ModelDir holds its files.
+	Spec     Spec
 	ModelDir string
-	// ModelSHA256 is the pinned sha256 of ModelFile (hex); required.
-	ModelSHA256 string
 	// Library is the path of the ONNX Runtime shared library.
 	Library string
 	// LibrarySHA256 is the pinned sha256 of Library (hex); required.
 	LibrarySHA256 string
 	// Threads bounds the runtime's intra-op threads; 0 keeps the runtime's default, one per physical core.
 	Threads int
-	// BatchSize is the number of texts per model run; 0 means 32.
-	BatchSize int
 }
 
-// ONNX is the bge-small embedder on ONNX Runtime: [CLS] pooling, L2-normalised, Dim values. It is safe for
+// tokenizer turns a text into the model's token ids, markers included, cut to a maximum.
+type tokenizer interface {
+	Encode(text string, maxTokens int) []int64
+	Pad() int64
+}
+
+// ONNX is an embedder on ONNX Runtime: the first token's vector ([CLS] pooling), L2-normalised. It is safe for
 // concurrent use.
 type ONNX struct {
-	tok     *WordPiece
+	spec    Spec
+	tok     tokenizer
 	session *ort.DynamicAdvancedSession
 	inputs  []string // the model's inputs among input_ids, attention_mask, token_type_ids, in its order
-	batch   int
 }
 
 // The runtime environment is process-wide: one library, counted users.
@@ -62,20 +93,32 @@ var (
 	envLib   string
 )
 
-// OpenONNX checks the pinned hashes of the model and the library, then loads both.
+// OpenONNX checks the pinned hashes of the model, its tokenizer and the library, then loads them.
 func OpenONNX(c Config) (*ONNX, error) {
-	model := filepath.Join(c.ModelDir, ModelFile)
-	if c.ModelSHA256 == "" || c.LibrarySHA256 == "" {
+	sp := c.Spec
+	model, tokFile := filepath.Join(c.ModelDir, sp.ModelFile), filepath.Join(c.ModelDir, sp.TokenizerFile)
+	if sp.ModelSHA256 == "" || c.LibrarySHA256 == "" || sp.Dim <= 0 || sp.MaxTokens <= 2 {
 		return nil, errors.New("embedder: the model and the ONNX Runtime library need pinned sha256 values " +
 			"(see requirements/MANIFEST.md)")
 	}
-	if err := checkSHA256(model, c.ModelSHA256); err != nil {
-		return nil, fmt.Errorf("embedder model: %w", err)
+	if err := checkSHA256(model, sp.ModelSHA256); err != nil {
+		return nil, fmt.Errorf("embedder model %s: %w", sp.Name, err)
+	}
+	if sp.TokenizerSHA256 != "" {
+		if err := checkSHA256(tokFile, sp.TokenizerSHA256); err != nil {
+			return nil, fmt.Errorf("embedder tokenizer of %s: %w", sp.Name, err)
+		}
 	}
 	if err := checkSHA256(c.Library, c.LibrarySHA256); err != nil {
 		return nil, fmt.Errorf("embedder runtime library: %w", err)
 	}
-	tok, err := LoadWordPiece(filepath.Join(c.ModelDir, TokenizerFile))
+	var tok tokenizer
+	var err error
+	if sp.BytePair {
+		tok, err = LoadBPE(tokFile)
+	} else {
+		tok, err = LoadWordPiece(tokFile)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("embedder: %w", err)
 	}
@@ -90,7 +133,7 @@ func OpenONNX(c Config) (*ONNX, error) {
 	return e, nil
 }
 
-func newSession(c Config, model string, tok *WordPiece) (*ONNX, error) {
+func newSession(c Config, model string, tok tokenizer) (*ONNX, error) {
 	ins, outs, err := ort.GetInputOutputInfo(model)
 	if err != nil {
 		return nil, fmt.Errorf("embedder: reading %s: %w", model, err)
@@ -123,7 +166,7 @@ func newSession(c Config, model string, tok *WordPiece) (*ONNX, error) {
 	if err != nil {
 		return nil, fmt.Errorf("embedder: loading %s: %w", model, err)
 	}
-	return &ONNX{tok: tok, session: s, inputs: names, batch: cmp.Or(max(c.BatchSize, 0), 32)}, nil
+	return &ONNX{spec: c.Spec, tok: tok, session: s, inputs: names}, nil
 }
 
 // Close releases the session, and the runtime environment with its last user.
@@ -134,17 +177,14 @@ func (e *ONNX) Close() error {
 }
 
 // Model implements Embedder.
-func (e *ONNX) Model() string { return "bge-small-en-v1.5" }
+func (e *ONNX) Model() string { return e.spec.Name }
 
 // Dim implements Embedder.
-func (e *ONNX) Dim() int { return Dim }
-
-// QueryPrefix is what bge-small-en-v1.5 expects in front of a short request that is compared with longer passages.
-const QueryPrefix = "Represent this sentence for searching relevant passages: "
+func (e *ONNX) Dim() int { return e.spec.Dim }
 
 // Query implements Embedder.
 func (e *ONNX) Query(text string) ([]float32, error) {
-	v, err := e.Embed([]string{QueryPrefix + text})
+	v, err := e.Embed([]string{e.spec.QueryPrefix + text})
 	if err != nil {
 		return nil, err
 	}
@@ -161,8 +201,9 @@ func (e *ONNX) Embed(texts []string) ([][]float32, error) {
 	slices.SortStableFunc(order, func(a, b int) int {
 		return cmp.Compare(utf8.RuneCountInString(texts[a]), utf8.RuneCountInString(texts[b]))
 	})
-	for b := 0; b < len(order); b += e.batch {
-		idx := order[b:min(b+e.batch, len(order))]
+	batch := cmp.Or(max(e.spec.BatchSize, 0), 32)
+	for b := 0; b < len(order); b += batch {
+		idx := order[b:min(b+batch, len(order))]
 		if err := e.run(texts, idx, out); err != nil {
 			return nil, err
 		}
@@ -174,7 +215,7 @@ func (e *ONNX) run(texts []string, idx []int, out [][]float32) error {
 	enc := make([][]int64, len(idx))
 	width := 0
 	for r, i := range idx {
-		enc[r] = e.tok.Encode(texts[i], MaxTokens)
+		enc[r] = e.tok.Encode(texts[i], e.spec.MaxTokens)
 		width = max(width, len(enc[r]))
 	}
 	n := len(idx)
@@ -185,7 +226,7 @@ func (e *ONNX) run(texts []string, idx []int, out [][]float32) error {
 			if j < len(row) {
 				ids[r*width+j], mask[r*width+j] = row[j], 1
 			} else {
-				ids[r*width+j] = e.tok.PAD
+				ids[r*width+j] = e.tok.Pad()
 			}
 		}
 	}
@@ -216,16 +257,17 @@ func (e *ONNX) run(texts []string, idx []int, out [][]float32) error {
 		return fmt.Errorf("embedder: the model's output is %T, not a float32 tensor", outputs[0])
 	}
 	data, dims := hidden.GetData(), hidden.GetShape()
-	stride := Dim // [n, Dim]: already pooled
+	dim := e.spec.Dim
+	stride := dim // [n, dim]: already pooled
 	switch {
-	case len(dims) == 3 && dims[2] == Dim:
-		stride = int(dims[1]) * Dim // [n, tokens, Dim]: take [CLS], the first token
-	case len(dims) == 2 && dims[1] == Dim:
+	case len(dims) == 3 && int(dims[2]) == dim:
+		stride = int(dims[1]) * dim // [n, tokens, dim]: take [CLS], the first token
+	case len(dims) == 2 && int(dims[1]) == dim:
 	default:
 		return fmt.Errorf("embedder: unexpected output shape %v", dims)
 	}
 	for r, i := range idx {
-		out[i] = normalise(data[r*stride : r*stride+Dim])
+		out[i] = normalise(data[r*stride : r*stride+dim])
 	}
 	return nil
 }
