@@ -12,7 +12,7 @@
   # cgo: the embedder loads ONNX Runtime, so the image runs on distroless cc (glibc).
   Dockerfile       = 'Dockerfile.cgo.tmpl'
   MemLimit         = '4g'
-  GoMemLimit       = '2000MiB'
+  GoMemLimit       = '1600MiB'
   # Build-stage lines: ONNX Runtime and the model, fetched by pinned checksum. Keep tasks.config.sh in step.
   ExtraCopy        = @'
 # ONNX Runtime, the text model and the code model (requirements/MANIFEST.md): fetched by ADD with the pinned checksum (D-041),

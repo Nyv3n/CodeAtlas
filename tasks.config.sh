@@ -11,7 +11,7 @@ KIT_COMPOSE_FILE='deploy/compose.yaml'
 # cgo: the embedder loads ONNX Runtime, so the image runs on distroless cc (glibc).
 KIT_DOCKERFILE='Dockerfile.cgo.tmpl'
 KIT_MEM_LIMIT='4g'
-KIT_GO_MEM_LIMIT='2000MiB'
+KIT_GO_MEM_LIMIT='1600MiB'
 # Build-stage lines: ONNX Runtime and the model, fetched by pinned checksum. Keep tasks.config.psd1 in step.
 KIT_EXTRA_COPY='# ONNX Runtime, the text model and the code model (requirements/MANIFEST.md): fetched by ADD with the pinned checksum (D-041),
 # which stops the build on a mismatch; the library'\''s own hash is checked again after unpacking.
