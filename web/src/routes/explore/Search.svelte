@@ -27,6 +27,7 @@
     doc: string;
     library: string;
     match?: string;
+    channels?: Record<string, string>;
     similarity?: number;
     score?: number;
     in_versions?: string;
@@ -149,6 +150,17 @@
     lastVersion = v;
     untrack(again);
   });
+
+  // The channels that gave a result a strong or related label, in the words of the page.
+  const channelNames: Record<string, string> = {
+    code: 'code',
+    query_code: 'query to code',
+    description: 'description',
+  };
+  const matchedIn = (c: Record<string, string> | undefined) =>
+    Object.entries(c ?? {})
+      .map(([name, label]) => `${channelNames[name] ?? name} (${label})`)
+      .join(', ');
 
   const tone = (m: string | undefined) =>
     m === 'strong' ? 'success' : m === 'related' ? 'info' : m === 'weak' ? 'warning' : 'neutral';
@@ -275,6 +287,8 @@
             <dl class="row">
               {#if r.match}<dt class="muted">Match</dt>
                 <dd><Badge tone={tone(r.match)}>{r.match}</Badge></dd>{/if}
+              {#if matchedIn(r.channels)}<dt class="muted">Matched in</dt>
+                <dd>{matchedIn(r.channels)}</dd>{/if}
               {#if r.similarity !== undefined}<dt class="muted">Similarity</dt>
                 <dd class="num">{r.similarity}</dd>{/if}
               <dt class="muted">Library</dt>
@@ -290,11 +304,11 @@
                   <div class="cols-2">
                     <div class="table-wrap">
                       <table class="table">
-                        <caption class="sr-only">Rank in each ranker</caption>
-                        <thead><tr><th scope="col">Ranker</th><th scope="col">Rank</th></tr></thead>
+                        <caption class="sr-only">Rank in each channel</caption>
+                        <thead><tr><th scope="col">Channel</th><th scope="col">Rank</th></tr></thead>
                         <tbody>
                           {#each Object.entries(x.ranks) as [k, v] (k)}<tr>
-                              <th scope="row">{k}</th><td class="num">{v}</td>
+                              <th scope="row">{channelNames[k] ?? k}</th><td class="num">{v}</td>
                             </tr>{/each}
                         </tbody>
                       </table>

@@ -21,6 +21,9 @@ type Channel interface {
 	Indexes() *index.VectorKind
 	// Ask turns the request into the channel's query; false when the request holds nothing for the channel.
 	Ask(a *Asked) (any, bool)
+	// Thresholds are the channel's own thresholds for an entry of a kind ("method", "class", ...); the zero value for
+	// a channel that gives no labels.
+	Thresholds(entryKind string) Thresholds
 	// Rank answers the entries that match a query, best first.
 	Rank(ctx context.Context, r *searchRun, query any) ([]int64, error)
 }
@@ -77,6 +80,8 @@ func (code) Weight() float64              { return RankerWeights["code"] }
 func (c code) Indexes() *index.VectorKind { return &c.kind }
 func (code) Ask(a *Asked) (any, bool)     { return a.Code, a.Code != "" }
 
+func (code) Thresholds(k string) Thresholds { return thresholdsOf("code", k) }
+
 func (c code) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
 	return r.byVector(ctx, c.kind, q.(string))
 }
@@ -89,6 +94,8 @@ func (queryCode) Name() string                 { return "query_code" }
 func (queryCode) Weight() float64              { return 1 }
 func (c queryCode) Indexes() *index.VectorKind { return &c.kind }
 func (queryCode) Ask(a *Asked) (any, bool)     { return a.Query, a.Query != "" }
+
+func (queryCode) Thresholds(k string) Thresholds { return thresholdsOf("query_code", k) }
 
 func (c queryCode) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
 	return r.byVector(ctx, c.kind, q.(string))
@@ -103,6 +110,8 @@ func (description) Name() string                 { return "description" }
 func (description) Weight() float64              { return RankerWeights["description"] }
 func (c description) Indexes() *index.VectorKind { return &c.kind }
 func (description) Ask(a *Asked) (any, bool)     { return a.RawQuery, a.Query != "" }
+
+func (description) Thresholds(k string) Thresholds { return thresholdsOf("description", k) }
 
 func (c description) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
 	return r.byVector(ctx, c.kind, q.(string))
@@ -128,6 +137,8 @@ func (keyword) Ask(a *Asked) (any, bool) {
 	return fq, fq != ""
 }
 
+func (keyword) Thresholds(string) Thresholds { return Thresholds{} }
+
 func (keyword) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
 	return r.byKeyword(ctx, q.(string))
 }
@@ -143,6 +154,8 @@ func (signature) Ask(a *Asked) (any, bool) {
 	sq.params, sq.hasParams, sq.ret, sq.hasRet = ParseSignature(a.Signature)
 	return sq, sq.hasParams || sq.hasRet
 }
+
+func (signature) Thresholds(string) Thresholds { return Thresholds{} }
 
 func (signature) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
 	sq := q.(sigQuery)

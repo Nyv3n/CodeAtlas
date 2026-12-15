@@ -31,10 +31,41 @@ var SignatureScanMax = 50_000
 // wholly deprecated subsystem is still the answer when nothing replaces it.
 const DeprecatedFactor = 0.9
 
-// MatchThresholds turn the cosine of the best result into a label, per mode: a sketch embeds closer to code than a
-// bare query, and types embed further from a request than members. Calibrated in the proof of concept.
-var MatchThresholds = map[string]struct{ Strong, Related float64 }{
-	"sketch": {0.78, 0.70}, "query": {0.75, 0.70}, "type": {0.75, 0.64},
+// Thresholds turn a cosine into a label. Each vector channel carries its own, because the models differ and so does
+// what is compared: a sketch lies closer to a method body than a sentence does.
+type Thresholds struct{ Strong, Related float64 }
+
+// Label is how close an entry is to the request in one channel: strong, related or weak ("probably not what you are
+// looking for").
+func (t Thresholds) Label(similarity float64) string {
+	switch {
+	case similarity >= t.Strong:
+		return "strong"
+	case similarity >= t.Related:
+		return "related"
+	}
+	return "weak"
+}
+
+// ChannelThresholds are the thresholds of the vector channels, for members and, where types have a vector, for
+// types. Measured on the demo library, Commons Lang and Guava (operations section 11): for requests whose answer is
+// known, the cosine of the answer; for the same requests against a library about something else, the best cosine
+// there. Related sits near the 90th percentile of "no answer", so the nothing-similar note is rarely withheld and an
+// existing method is rarely called weak; strong sits at its 95th to 99th, where about half of the true answers
+// lie. The code model's cosines are lower than the text model's. Provisional: public libraries are too well known
+// to settle them, searches with a known outcome on private code will.
+var ChannelThresholds = map[string]struct{ Member, Type Thresholds }{
+	"description": {Member: Thresholds{0.75, 0.70}, Type: Thresholds{0.75, 0.64}},
+	"code":        {Member: Thresholds{0.65, 0.61}},
+	"query_code":  {Member: Thresholds{0.68, 0.60}},
+}
+
+func thresholdsOf(channel, entryKind string) Thresholds {
+	t := ChannelThresholds[channel]
+	if isType(entryKind) && t.Type != (Thresholds{}) {
+		return t.Type
+	}
+	return t.Member
 }
 
 // LabelOrder orders the match labels, weakest first.
@@ -348,8 +379,8 @@ type searchRun struct {
 	info      Obj
 	allowed   map[int64]*Entry
 	seen      map[int64]bool
-	simQ      []float32 // the first vector query: shown similarities are to it
-	simKind   index.VectorKind
+	channel   Channel  // the channel that is ranking
+	asks      []vecAsk // the vector queries so far: labels come from the cosines to them
 	pool      []int64
 	ranked    int // channels that have ranked so far
 	sigScores map[int64]float64
@@ -421,9 +452,7 @@ func (r *searchRun) byVector(ctx context.Context, kind index.VectorKind, text st
 	if err != nil {
 		return nil, err
 	}
-	if r.simQ == nil {
-		r.simQ, r.simKind = qv, kind
-	}
+	r.asks = append(r.asks, vecAsk{r.channel, kind, qv})
 	type cand struct {
 		id    int64
 		pos   int // position over all scanned rows: the tie-break of a stable sort
@@ -631,13 +660,12 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 	var names []string
 	var weights []float64
 	ask := asked(q, language, info)
-	code := ask.Code
 	for _, ch := range e.Channels.For(language) {
 		cq, ok := ch.Ask(ask)
 		if !ok {
 			continue
 		}
-		r.ranked = len(rankings)
+		r.ranked, r.channel = len(rankings), ch
 		rk, err := ch.Rank(ctx, r, cq)
 		if err != nil {
 			return res, err
@@ -742,32 +770,14 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 		}
 		res.Results = append(res.Results, o)
 	}
-	if r.simQ != nil {
-		exact, err := e.exactCosines(ctx, r.simKind, top, r.simQ)
-		if err != nil {
-			return res, err
+	sims, err := r.label(ctx, top, res.Results)
+	if err != nil {
+		return res, err
+	}
+	for i := range res.Explain { // one per result, in order
+		if m := sims[top[i]]; m != nil {
+			res.Explain[i]["similarities"] = m
 		}
-		best := ""
-		for i, id := range top {
-			c, ok := exact[id]
-			if !ok {
-				continue
-			}
-			sim := float64(c)
-			o := res.Results[i]
-			o["similarity"] = round(sim, 3)
-			label := MatchLabel(sim, LabelMode(o["kind"].(string), code != ""))
-			o["match"] = label
-			if slices.Index(LabelOrder, label) > slices.Index(LabelOrder, best) {
-				best = label
-			}
-		}
-		if best != "" {
-			info["best_match"] = best
-		} else {
-			info["best_match"] = nil
-		}
-		info["similarity_source"] = "embedding"
 	}
 	return res, nil
 }
@@ -794,28 +804,66 @@ func parsed(lang, v string) *float64 {
 	return nil
 }
 
-// LabelMode tells which thresholds judge an entry: types have their own, members those of the request's mode.
-func LabelMode(kind string, sketch bool) string {
-	switch {
-	case isType(kind):
-		return "type"
-	case sketch:
-		return "sketch"
-	}
-	return "query"
+// vecAsk is one vector channel's query of a search.
+type vecAsk struct {
+	ch   Channel
+	kind index.VectorKind
+	q    []float32
 }
 
-// MatchLabel is how close an entry is to the request, from the cosine of their embeddings: strong, related or weak
-// ("probably not what you are looking for").
-func MatchLabel(similarity float64, mode string) string {
-	t := MatchThresholds[mode]
-	switch {
-	case similarity >= t.Strong:
-		return "strong"
-	case similarity >= t.Related:
-		return "related"
+// label gives each result its labels. Every vector channel that ran judges the result by its own thresholds, from
+// the exact cosine of its query to the entry's vector; an entry without a vector in a channel (no description, no
+// body) gets no label there, which is no information and not a weak match. The result's label is the best one, its
+// similarity the cosine of the channel that gave it, and "channels" names every channel that matched (strong or
+// related). The answer's best_match is the best label of all results: it is weak only when every channel is. It
+// answers each result's cosine per channel, for the explanation.
+func (r *searchRun) label(ctx context.Context, top []int64, results []Obj) (map[int64]Obj, error) {
+	if len(r.asks) == 0 {
+		return nil, nil
 	}
-	return "weak"
+	sims := map[int64]Obj{} // per result, the cosine in each channel: the explanation of the labels
+	best := ""
+	for _, a := range r.asks {
+		exact, err := r.e.exactCosines(ctx, a.kind, top, a.q)
+		if err != nil {
+			return nil, err
+		}
+		for i, id := range top {
+			c, ok := exact[id]
+			if !ok {
+				continue
+			}
+			o := results[i]
+			sim := float64(c)
+			if sims[id] == nil {
+				sims[id] = Obj{}
+			}
+			sims[id][a.ch.Name()] = round(sim, 3)
+			label := a.ch.Thresholds(o["kind"].(string)).Label(sim)
+			had, _ := o["match"].(string)
+			if slices.Index(LabelOrder, label) > slices.Index(LabelOrder, had) {
+				o["match"], o["similarity"] = label, round(sim, 3)
+			}
+			if label != "weak" {
+				m, _ := o["channels"].(Obj)
+				if m == nil {
+					m = Obj{}
+					o["channels"] = m
+				}
+				m[a.ch.Name()] = label
+			}
+			if slices.Index(LabelOrder, label) > slices.Index(LabelOrder, best) {
+				best = label
+			}
+		}
+	}
+	if best != "" {
+		r.info["best_match"] = best
+	} else {
+		r.info["best_match"] = nil
+	}
+	r.info["similarity_source"] = "embedding"
+	return sims, nil
 }
 
 // LanguageFields are the language of the release an entry comes from ("Java 8"), and requires_newer_language when
