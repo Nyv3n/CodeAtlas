@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -427,12 +428,15 @@ type queryVec struct {
 	err  error
 }
 
-type queryKey struct{ model, text string }
+type queryKey struct {
+	model, text string
+	cut         int
+}
 
 // embedAhead starts embedding a request text for a vector kind. The search starts all of its texts before it ranks,
 // so they are embedded side by side, and by one run of a model where two channels share it.
-func (r *searchRun) embedAhead(kind index.VectorKind, text string) {
-	k := queryKey{kind.Emb.Model(), text}
+func (r *searchRun) embedAhead(kind index.VectorKind, text string, cut int) {
+	k := queryKey{kind.Model(), text, cut}
 	if r.ahead == nil {
 		r.ahead = map[queryKey]*queryVec{}
 	}
@@ -443,18 +447,18 @@ func (r *searchRun) embedAhead(kind index.VectorKind, text string) {
 	r.ahead[k] = q
 	go func() {
 		defer close(q.done)
-		q.vec, q.err = kind.Emb.Query(text)
+		q.vec, q.err = r.e.requestVector(kind, text, cut)
 	}()
 }
 
-func (r *searchRun) queryVector(kind index.VectorKind, text string) ([]float32, error) {
-	r.embedAhead(kind, text)
-	q := r.ahead[queryKey{kind.Emb.Model(), text}]
+func (r *searchRun) queryVector(kind index.VectorKind, text string, cut int) ([]float32, error) {
+	r.embedAhead(kind, text, cut)
+	q := r.ahead[queryKey{kind.Model(), text, cut}]
 	<-q.done
 	return q.vec, q.err
 }
 
-func (r *searchRun) byVector(ctx context.Context, kind index.VectorKind, text string) ([]int64, error) {
+func (r *searchRun) byVector(ctx context.Context, kind index.VectorKind, text string, cut int) ([]int64, error) {
 	type libScan struct {
 		m  *matrix
 		in []bool
@@ -486,7 +490,7 @@ func (r *searchRun) byVector(ctx context.Context, kind index.VectorKind, text st
 	if len(scans) == 0 {
 		return nil, nil
 	}
-	qv, err := r.queryVector(kind, text)
+	qv, err := r.queryVector(kind, text, cut)
 	if err != nil {
 		return nil, err
 	}
@@ -561,12 +565,15 @@ const keywordSQL = `SELECT h.id, h.b FROM (SELECT rowid AS id, bm25(%s, 4.0, 1.0
 	`ORDER BY b LIMIT 400) h CROSS JOIN symbols s ON s.id = h.id CROSS JOIN symbol_versions sv ON sv.symbol_id = h.id ` +
 	`WHERE %s ORDER BY h.b, h.id LIMIT 100`
 
-func (r *searchRun) byKeyword(ctx context.Context, fq string) ([]int64, error) {
-	r.keywordAhead(ctx, fq)
-	k := r.kwAhead[fq]
+func (r *searchRun) byKeyword(ctx context.Context, kq keywordQuery) ([]int64, error) {
+	r.keywordAhead(ctx, kq)
+	k := r.kwAhead[kq.fts]
 	<-k.done
 	if k.err != nil {
 		return nil, k.err
+	}
+	if len(k.common) > 0 { // sketch identifiers left out of at least one library's query as too common to tell
+		r.info["fts_common"] = k.common
 	}
 	r.pool = append(r.pool, k.ids...)
 	return k.ids, nil
@@ -574,14 +581,16 @@ func (r *searchRun) byKeyword(ctx context.Context, fq string) ([]int64, error) {
 
 // keywordHits is a keyword query being answered or answered.
 type keywordHits struct {
-	done chan struct{}
-	ids  []int64
-	err  error
+	done   chan struct{}
+	ids    []int64
+	common []string
+	err    error
 }
 
 // keywordAhead starts the keyword query. The search starts it before it ranks, so the keyword index is read while
 // the vector channels scan: it reads only the request's fixed conditions.
-func (r *searchRun) keywordAhead(ctx context.Context, fq string) {
+func (r *searchRun) keywordAhead(ctx context.Context, kq keywordQuery) {
+	fq := kq.fts
 	if r.kwAhead == nil {
 		r.kwAhead = map[string]*keywordHits{}
 	}
@@ -590,14 +599,14 @@ func (r *searchRun) keywordAhead(ctx context.Context, fq string) {
 	}
 	k := &keywordHits{done: make(chan struct{})}
 	r.kwAhead[fq] = k
-	libs, cond, args := slices.Clone(r.libIDs), r.cond, slices.Clone(r.args)
+	libs, cond, args, gens := slices.Clone(r.libIDs), r.cond, slices.Clone(r.args), maps.Clone(r.gens)
 	go func() {
 		defer close(k.done)
-		k.ids, k.err = r.e.keywordHits(ctx, libs, cond, args, fq)
+		k.ids, k.common, k.err = r.e.keywordHits(ctx, libs, gens, cond, args, kq)
 	}()
 }
 
-func (e *Engine) keywordHits(ctx context.Context, libIDs []int64, where string, args []any, fq string) ([]int64, error) {
+func (e *Engine) keywordHits(ctx context.Context, libIDs []int64, gens map[int64]int64, where string, args []any, kq keywordQuery) ([]int64, []string, error) {
 	// One query per library, run in parallel on the read pool: each takes its library's best 400 FTS hits, keeps those
 	// that pass the request's conditions and returns its first 100 by (bm25, id). Merging those by the same order
 	// gives exactly the first 100 of the single UNION ALL query this replaced.
@@ -606,10 +615,25 @@ func (e *Engine) keywordHits(ctx context.Context, libIDs []int64, where string, 
 		b  float64
 	}
 	parts := make([][]hit, len(libIDs))
+	common := make([][]string, len(libIDs))
 	errs := make([]error, len(libIDs))
 	var wg sync.WaitGroup
 	for i, lib := range libIDs {
 		wg.Go(func() {
+			// the sketch's identifiers that are common in this library are left out of its query; the query's own
+			// words always stay
+			fq := kq.fts
+			kept, left, err := e.telling(ctx, lib, gens[lib], kq.sketch)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			if len(left) > 0 {
+				common[i] = left
+				if fq = FTSQuery(kq.query + " " + strings.Join(kept, " ")); fq == "" {
+					return
+				}
+			}
 			t := fmt.Sprintf("fts_%d", lib)
 			// CROSS JOIN fixes the join order: start from the few hundred hits, never from the releases' entries
 			// integer table names and the request's fixed conditions; values are bound
@@ -633,8 +657,11 @@ func (e *Engine) keywordHits(ctx context.Context, libIDs []int64, where string, 
 	}
 	wg.Wait()
 	if err := errors.Join(errs...); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	left := slices.Concat(common...)
+	slices.Sort(left)
+	left = slices.Compact(left)
 	all := slices.Concat(parts...)
 	slices.SortFunc(all, func(x, y hit) int {
 		if c := cmp.Compare(x.b, y.b); c != 0 {
@@ -646,7 +673,7 @@ func (e *Engine) keywordHits(ctx context.Context, libIDs []int64, where string, 
 	for _, h := range all[:min(100, len(all))] {
 		out = append(out, h.id)
 	}
-	return out, nil
+	return out, left, nil
 }
 
 // loadReleases reads the request's releases and answers their languages.
@@ -757,12 +784,17 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 		asks = append(asks, asking{ch, cq})
 		// what a channel can do without the run's shared state starts now and runs side by side: the model work of
 		// the vector channels and the keyword query
-		if text, ok := cq.(string); ok {
+		switch q := cq.(type) {
+		case string:
 			if kind := ch.Indexes(); kind != nil {
-				r.embedAhead(*kind, text)
-			} else if _, ok := ch.(keyword); ok {
-				r.keywordAhead(ctx, text)
+				cut := 0
+				if _, ok := ch.(code); ok {
+					cut = e.SketchTokens
+				}
+				r.embedAhead(*kind, q, cut)
 			}
+		case keywordQuery:
+			r.keywordAhead(ctx, q)
 		}
 	}
 	for _, a := range asks {

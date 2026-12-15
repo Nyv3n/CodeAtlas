@@ -254,7 +254,11 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	rest.RegisterFallback(mux)
 	oauth.Routes(mux)
 	oauth.API(mux, handlers.OAuthCaller)
-	retrieval := &service.Retrieval{St: atlas, Engine: search.New(a.DB.R, vectors),
+	engine := search.New(a.DB.R, vectors)
+	engine.CommonWordShare = float64(c.Search.CommonWordPercent) / 100
+	engine.SketchTokens = c.Search.SketchTokens
+	engine.SetRequestCache(c.Search.VectorCacheMB << 20)
+	retrieval := &service.Retrieval{St: atlas, Engine: engine,
 		Index: index.DB{Tx: a.DB, R: a.DB.R}, Vectors: vectors, Limits: c.Limits, Now: o.Now,
 		Scope: func(ctx context.Context, m domain.Member, project int64) (search.Scope, error) {
 			if project == 0 {

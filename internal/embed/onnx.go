@@ -93,6 +93,7 @@ const MaxQueryBatch = 32
 
 type queryJob struct {
 	text string
+	max  int // the longest input in tokens, markers included
 	res  chan queryResult
 }
 
@@ -208,11 +209,11 @@ func (e *ONNX) serveQueries() {
 				break drain
 			}
 		}
-		texts := make([]string, len(jobs))
+		texts, maxes := make([]string, len(jobs)), make([]int, len(jobs))
 		for i, j := range jobs {
-			texts[i] = j.text
+			texts[i], maxes[i] = j.text, j.max
 		}
-		vs, err := e.Embed(texts)
+		vs, err := e.embed(texts, maxes)
 		for i, j := range jobs {
 			if err != nil {
 				j.res <- queryResult{err: err}
@@ -238,8 +239,15 @@ func (e *ONNX) Model() string { return e.spec.Name }
 func (e *ONNX) Dim() int { return e.spec.Dim }
 
 // Query implements Embedder.
-func (e *ONNX) Query(text string) ([]float32, error) {
-	job := queryJob{text: e.spec.QueryPrefix + text, res: make(chan queryResult, 1)}
+func (e *ONNX) Query(text string) ([]float32, error) { return e.QueryCut(text, e.spec.MaxTokens) }
+
+// QueryCut implements Cutter: Query with the text cut at maxTokens (markers included; at most the model's input
+// length). A shorter cut costs less: the model's time grows with the tokens it reads.
+func (e *ONNX) QueryCut(text string, maxTokens int) ([]float32, error) {
+	if maxTokens <= 2 || maxTokens > e.spec.MaxTokens {
+		maxTokens = e.spec.MaxTokens
+	}
+	job := queryJob{text: e.spec.QueryPrefix + text, max: maxTokens, res: make(chan queryResult, 1)}
 	select {
 	case e.queries <- job:
 	case <-e.closed:
@@ -254,7 +262,10 @@ func (e *ONNX) Query(text string) ([]float32, error) {
 }
 
 // Embed implements Embedder. Texts of similar length run together (less padding), in batches of BatchSize.
-func (e *ONNX) Embed(texts []string) ([][]float32, error) {
+func (e *ONNX) Embed(texts []string) ([][]float32, error) { return e.embed(texts, nil) }
+
+// embed is Embed with a cut per text (nil: the model's input length for all).
+func (e *ONNX) embed(texts []string, maxes []int) ([][]float32, error) {
 	out := make([][]float32, len(texts))
 	order := make([]int, len(texts))
 	for i := range order {
@@ -266,18 +277,22 @@ func (e *ONNX) Embed(texts []string) ([][]float32, error) {
 	batch := cmp.Or(max(e.spec.BatchSize, 0), 32)
 	for b := 0; b < len(order); b += batch {
 		idx := order[b:min(b+batch, len(order))]
-		if err := e.run(texts, idx, out); err != nil {
+		if err := e.run(texts, maxes, idx, out); err != nil {
 			return nil, err
 		}
 	}
 	return out, nil
 }
 
-func (e *ONNX) run(texts []string, idx []int, out [][]float32) error {
+func (e *ONNX) run(texts []string, maxes []int, idx []int, out [][]float32) error {
 	enc := make([][]int64, len(idx))
 	width := 0
 	for r, i := range idx {
-		enc[r] = e.tok.Encode(texts[i], e.spec.MaxTokens)
+		cut := e.spec.MaxTokens
+		if maxes != nil {
+			cut = maxes[i]
+		}
+		enc[r] = e.tok.Encode(texts[i], cut)
 		width = max(width, len(enc[r]))
 	}
 	n := len(idx)

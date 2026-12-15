@@ -83,7 +83,7 @@ func (code) Ask(a *Asked) (any, bool)     { return a.Code, a.Code != "" }
 func (code) Thresholds(k string) Thresholds { return thresholdsOf("code", k) }
 
 func (c code) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
-	return r.byVector(ctx, c.kind, q.(string))
+	return r.byVector(ctx, c.kind, q.(string), r.e.SketchTokens)
 }
 
 // queryCode compares the query, the behaviour in plain language, with method bodies: it finds a method that has no
@@ -98,7 +98,7 @@ func (queryCode) Ask(a *Asked) (any, bool)     { return a.Query, a.Query != "" }
 func (queryCode) Thresholds(k string) Thresholds { return thresholdsOf("query_code", k) }
 
 func (c queryCode) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
-	return r.byVector(ctx, c.kind, q.(string))
+	return r.byVector(ctx, c.kind, q.(string), 0)
 }
 
 // description compares the query, the behaviour in plain language, with the entries' descriptions: the doc
@@ -114,7 +114,7 @@ func (description) Ask(a *Asked) (any, bool)     { return a.RawQuery, a.Query !=
 func (description) Thresholds(k string) Thresholds { return thresholdsOf("description", k) }
 
 func (c description) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
-	return r.byVector(ctx, c.kind, q.(string))
+	return r.byVector(ctx, c.kind, q.(string), 0)
 }
 
 // keyword matches the query's words and the identifiers of the code sketch against name words, signature, doc
@@ -134,13 +134,21 @@ func (keyword) Ask(a *Asked) (any, bool) {
 	}
 	fq := FTSQuery(text)
 	a.Info["fts_query"] = fq
-	return fq, fq != ""
+	return keywordQuery{query: a.RawQuery, sketch: CodeWords(a.Code), fts: fq}, fq != ""
+}
+
+// keywordQuery is a request for the keyword index: the query as sent, the words of the sketch's identifiers, and
+// the FTS query of both together.
+type keywordQuery struct {
+	query  string
+	sketch []string
+	fts    string
 }
 
 func (keyword) Thresholds(string) Thresholds { return Thresholds{} }
 
 func (keyword) Rank(ctx context.Context, r *searchRun, q any) ([]int64, error) {
-	return r.byKeyword(ctx, q.(string))
+	return r.byKeyword(ctx, q.(keywordQuery))
 }
 
 // signature compares parameter and return types with the type shape of the request.

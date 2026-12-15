@@ -29,7 +29,19 @@ type Engine struct {
 	DB *sql.DB
 	// Channels chooses the channels of a search by language.
 	Channels Registry
-	vec      vectorCache
+	// CommonWordShare: an identifier of a code sketch found in more than this share of a library's entries is left
+	// out of that library's keyword query; 0 or 1 leaves none out. The query's own words are never left out.
+	CommonWordShare float64
+	// SketchTokens cuts the code sketch of a request at this many tokens before the code model reads it; 0 is the
+	// model's input length. Indexed method bodies are not affected.
+	SketchTokens int
+	vec          vectorCache
+
+	reqMu sync.Mutex
+	req   *requestCache // vectors of request texts; nil: none kept
+
+	wordMu sync.Mutex
+	words  map[wordKey]int64
 
 	sizeMu sync.Mutex
 	sizes  map[int64][2]int64 // release id → {index_gen of its library, entry count}
@@ -38,7 +50,8 @@ type Engine struct {
 // New returns an engine over the read pool db with the default channels over the given vector kinds (none: keyword
 // and signature only).
 func New(db *sql.DB, vs index.Vectors) *Engine {
-	return &Engine{DB: db, Channels: Registry{Default: DefaultChannels(vs)}, vec: newVectorCache(), sizes: map[int64][2]int64{}}
+	return &Engine{DB: db, Channels: Registry{Default: DefaultChannels(vs)}, vec: newVectorCache(), sizes: map[int64][2]int64{},
+		words: map[wordKey]int64{}}
 }
 
 // Entry is one entry as a lookup reads it: the symbol and the release it is read from.

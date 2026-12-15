@@ -23,6 +23,12 @@ type Embedder interface {
 	Query(text string) ([]float32, error)
 }
 
+// Cutter is an embedder that can read less of a request text than its input length.
+type Cutter interface {
+	// QueryCut is Query with the text cut at maxTokens, markers included.
+	QueryCut(text string, maxTokens int) ([]float32, error)
+}
+
 // Fake is the deterministic stand-in for tests and demo data: a normalised bag of hashed words, so texts that
 // share words are close. It equals the Python-era FakeEmbedder value for value. Name tells two fakes apart, as two
 // models are ("" is "fake").

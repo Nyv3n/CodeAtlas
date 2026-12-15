@@ -21,6 +21,17 @@ type Limits struct {
 	BatchMB      int // size of one batch of files (scripts, editor hook)
 }
 
+// Search tunes what a search costs.
+type Search struct {
+	// CommonWordPercent: an identifier of a code sketch found in more than this share of a library's entries is left
+	// out of that library's keyword query; 100 leaves none out.
+	CommonWordPercent int
+	// VectorCacheMB bounds the kept vectors of request texts; 0 keeps none. It is Go heap, inside GOMEMLIMIT.
+	VectorCacheMB int
+	// SketchTokens is how much of a request's code sketch the code model reads.
+	SketchTokens int
+}
+
 // Config is the effective configuration.
 type Config struct {
 	Kit kitconfig.Kit
@@ -32,6 +43,7 @@ type Config struct {
 	Limits                  Limits
 	RequestRetentionDays    int
 	OutcomeRetentionDays    int // searches with a known outcome
+	Search                  Search
 	// Warnings are non-fatal notes, e.g. an inline secret ignored in favour of its file.
 	Warnings []string
 }
@@ -74,6 +86,13 @@ func Load(env func(string) (string, bool), environ []string) (Config, error) {
 	c.RequestRetentionDays = l.Int("RETENTION_REQUESTS_DAYS", 90, 1, 3650)
 	// searches with a known outcome are the cases on which labels and models are checked: kept longer, never shorter
 	c.OutcomeRetentionDays = max(l.Int("RETENTION_OUTCOMES_DAYS", 730, 1, 3650), c.RequestRetentionDays)
+	c.Search = Search{
+		// 100 until the eval suites have seen a lower share: at 50 one demo case of 352 measured cases ranked lower
+		// (operations section 12)
+		CommonWordPercent: l.Int("SEARCH_COMMON_WORD_PERCENT", 100, 1, 100),
+		VectorCacheMB:     l.Int("SEARCH_VECTOR_CACHE_MB", 32, 0, 256),
+		SketchTokens:      l.Int("SEARCH_SKETCH_TOKENS", 512, 16, 512),
+	}
 	err := l.Finish()
 	c.Warnings = l.Warnings()
 	return c, err
@@ -94,5 +113,8 @@ func (c Config) Effective() []kitconfig.Setting {
 		kitconfig.Setting{Name: "ATLAS_LIMIT_BATCH_MB", Value: itoa(c.Limits.BatchMB)},
 		kitconfig.Setting{Name: "ATLAS_RETENTION_REQUESTS_DAYS", Value: itoa(c.RequestRetentionDays)},
 		kitconfig.Setting{Name: "ATLAS_RETENTION_OUTCOMES_DAYS", Value: itoa(c.OutcomeRetentionDays)},
+		kitconfig.Setting{Name: "ATLAS_SEARCH_COMMON_WORD_PERCENT", Value: itoa(c.Search.CommonWordPercent)},
+		kitconfig.Setting{Name: "ATLAS_SEARCH_VECTOR_CACHE_MB", Value: itoa(c.Search.VectorCacheMB)},
+		kitconfig.Setting{Name: "ATLAS_SEARCH_SKETCH_TOKENS", Value: itoa(c.Search.SketchTokens)},
 	)
 }
