@@ -58,11 +58,26 @@ func quantise(v []float32) ([]int8, float32) {
 
 // int8Score approximates the dot product of two quantised vectors.
 func int8Score(a []int8, sa float32, b []int8, sb float32) float32 {
-	var d int32
-	for i := range a {
-		d += int32(a[i]) * int32(b[i])
+	return float32(dotInt8(a, b)) * sa * sb
+}
+
+// dotPlain is dotInt8 without the processor's vector instructions, eight values a step into four sums so that a step
+// does not wait for the one before. Whole numbers: every way of adding gives the same result.
+func dotPlain(a, b []int8) int32 {
+	b = b[:len(a)]
+	var d0, d1, d2, d3 int32
+	for len(a) >= 8 {
+		x, y := a[:8], b[:8]
+		d0 += int32(x[0])*int32(y[0]) + int32(x[4])*int32(y[4])
+		d1 += int32(x[1])*int32(y[1]) + int32(x[5])*int32(y[5])
+		d2 += int32(x[2])*int32(y[2]) + int32(x[6])*int32(y[6])
+		d3 += int32(x[3])*int32(y[3]) + int32(x[7])*int32(y[7])
+		a, b = a[8:], b[8:]
 	}
-	return float32(d) * sa * sb
+	for i := range a {
+		d0 += int32(a[i]) * int32(b[i])
+	}
+	return d0 + d1 + d2 + d3
 }
 
 // hit is a row and its approximate score.
@@ -83,8 +98,9 @@ func (h worstFirst) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
 func (h *worstFirst) Push(x any)        { *h = append(*h, x.(hit)) }
 func (h *worstFirst) Pop() any          { old := *h; x := old[len(old)-1]; *h = old[:len(old)-1]; return x }
 
-// scanChunk is the fewest rows one goroutine scans.
-const scanChunk = 4096
+// scanChunk is the fewest rows one goroutine scans. A row takes some ten nanoseconds, so a smaller part costs more
+// to start, and to keep its own best k, than it saves; the libraries of a search are scanned side by side anyway.
+const scanChunk = 65536
 
 // scored returns the best k rows inside the mask by approximate score, best first. Row chunks are scanned in
 // parallel, each keeping its own top k; the heaps are merged.
@@ -176,29 +192,10 @@ func newVectorCache() vectorCache {
 	return vectorCache{libs: map[vecKey]*matrix{}, masks: map[vecKey]*mask{}}
 }
 
-func (e *Engine) indexGen(ctx context.Context, lib int64) (int64, error) {
-	var gen int64 = -1
-	rows, err := e.DB.QueryContext(ctx, `SELECT index_gen FROM libraries WHERE id = ?`, lib)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = rows.Close() }()
-	if rows.Next() {
-		if err := rows.Scan(&gen); err != nil {
-			return 0, err
-		}
-	}
-	return gen, rows.Err()
-}
-
-// vectors returns a library's matrix of one vector kind, read again when the library changed. Vectors of another
-// model than the kind's are stale and left out.
-func (e *Engine) vectors(ctx context.Context, lib int64, k index.VectorKind) (*matrix, error) {
+// vectors returns a library's matrix of one vector kind, read again when the library changed: gen is the library's
+// index generation as the caller read it. Vectors of another model than the kind's are stale and left out.
+func (e *Engine) vectors(ctx context.Context, lib int64, k index.VectorKind, gen int64) (*matrix, error) {
 	key := vecKey{lib, k.Channel}
-	gen, err := e.indexGen(ctx, lib)
-	if err != nil {
-		return nil, err
-	}
 	c := &e.vec
 	c.mu.Lock()
 	if m, ok := c.libs[key]; ok && m.gen == gen && m.model == k.Model() {
