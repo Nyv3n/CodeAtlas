@@ -12,8 +12,11 @@ import (
 	"codeatlas/internal/index"
 )
 
-// VectorCacheBytes bounds the vector matrices kept in memory; the least recently used library goes first.
-const VectorCacheBytes = 512 << 20
+// VectorCacheBytes bounds the vector matrices kept in memory; the least recently used library goes first. 500,000
+// entries need about 550 MiB: 384 values for each description and 768 for each method body, one byte a value, plus
+// ids and scales. A smaller bound would make searches over that many entries read matrices again and again. The
+// matrices are Go heap: the bound stays well below GOMEMLIMIT (tasks.config).
+const VectorCacheBytes = 640 << 20
 
 // matrix is one library's vectors of one channel in entry id order: each unit-length row as dim int8 values and one float32
 // scale (symmetric, scale = max|x|/127), a quarter of the float32 size (research R6). Scores from it rank; shown
