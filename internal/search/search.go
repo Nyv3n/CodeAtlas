@@ -353,6 +353,7 @@ type Result struct {
 	Results []Obj
 	Info    Obj
 	Explain []Obj
+	Ranks   []Obj // per result, its rank in every channel that ranked it: for the log, not for the answer
 }
 
 // BestMatch is the best label of the returned results ("" without similarity).
@@ -751,6 +752,7 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 		info["language_version"] = nil
 	}
 	for _, id := range top {
+		res.Ranks = append(res.Ranks, ranks[id])
 		vs, err := e.VersionsOf(ctx, id)
 		if err != nil {
 			return res, err

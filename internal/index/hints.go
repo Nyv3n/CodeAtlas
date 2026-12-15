@@ -32,7 +32,7 @@ type querier interface {
 }
 
 func queryAliases(ctx context.Context, db querier, lib int64, key string) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT query FROM query_links WHERE lib_id = ? AND key = ? AND query <> '' ORDER BY at, id`, lib, key)
+	rows, err := db.QueryContext(ctx, `SELECT query FROM query_links WHERE lib_id = ? AND key = ? AND query <> '' AND firm = 1 ORDER BY at, id`, lib, key)
 	if err != nil {
 		return nil, err
 	}
@@ -156,17 +156,19 @@ type QueryLink struct {
 	Library         int64
 	Key, FQN, Query string
 	How             string // created or used
+	Firm            bool   // the match is firm: the query becomes an alias of the entry; else it only counts
 	Score           float64
 	Account         *int64
 	At              time.Time
 }
 
-// AddQueryLink stores a link and refreshes the entry's keyword doc and vector; it answers whether the link is new.
+// AddQueryLink stores a link; a firm one also refreshes the entry's keyword doc and vector, because its query
+// becomes an alias. It answers whether the link is new.
 func AddQueryLink(ctx context.Context, db DB, vs Vectors, l QueryLink) (bool, error) {
 	added := false
 	err := db.Tx.InTx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO query_links (request_id, lib_id, key, fqn, query, how, score, at, account_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, l.Request, l.Library, l.Key, l.FQN, l.Query, l.How, math.Round(l.Score*1000)/1000, l.At.UnixMilli(), l.Account)
+		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO query_links (request_id, lib_id, key, fqn, query, how, score, at, account_id, firm)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, l.Request, l.Library, l.Key, l.FQN, l.Query, l.How, math.Round(l.Score*1000)/1000, l.At.UnixMilli(), l.Account, l.Firm)
 		if err != nil {
 			return err
 		}
@@ -175,10 +177,16 @@ func AddQueryLink(ctx context.Context, db DB, vs Vectors, l QueryLink) (bool, er
 			return err
 		}
 		added = true
+		if !l.Firm {
+			return nil
+		}
 		return refreshDocs(ctx, tx, l.Library, `s.key = ?`, l.Key)
 	})
 	if err != nil || !added {
 		return false, err
+	}
+	if !l.Firm {
+		return true, nil
 	}
 	_, err = EmbedMissing(ctx, db, vs, l.Library)
 	return true, err

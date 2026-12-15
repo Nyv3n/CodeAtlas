@@ -29,6 +29,7 @@ type ProjectStore interface {
 	ReadableIDs(ctx context.Context, account int64) (map[int64]bool, error)
 	ProjectMembers(ctx context.Context, project int64) ([]domain.Person, error)
 	Workspace(ctx context.Context, project, account int64) (int64, error)
+	Outcomes(ctx context.Context, account, project int64, limit int) ([]domain.Outcome, error)
 	CreateProject(ctx context.Context, tx *sql.Tx, owner int64, name, slug, language string, lv *string, now int64) (int64, error)
 	UpdateProject(ctx context.Context, tx *sql.Tx, id int64, name, language string, lv *string) error
 	DeleteProject(ctx context.Context, tx *sql.Tx, id int64) error
@@ -48,7 +49,8 @@ type ProjectStore interface {
 // Projects is projects as members define and share them; sharing grants no library access (FR-016).
 type Projects struct {
 	*Catalog
-	St ProjectStore
+	St          ProjectStore
+	OutcomeDays int // how long searches with a known outcome are kept, for the outcomes view
 }
 
 var (

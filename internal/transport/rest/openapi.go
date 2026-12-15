@@ -72,6 +72,7 @@ var routeDocs = map[string]routeDoc{
 	"DELETE /api/v1/projects/{id}/members/{member}":                  {"Stop sharing (the owner), or leave (the member)", accessMember},
 	"GET /api/v1/projects/{id}/credentials":                          {"Your connection credentials for a project", accessMember},
 	"POST /api/v1/projects/{id}/credentials":                         {"Issue a connection credential (secret shown once)", accessMember},
+	"GET /api/v1/projects/{id}/outcomes":                             {"What came of your searches in a project: reuse rate, strong results used, rejections", accessMember},
 	"GET /api/v1/indexing-tokens":                                    {"Your indexing tokens", accessSignedIn},
 	"POST /api/v1/indexing-tokens":                                   {"Issue an indexing token for libraries you maintain (secret shown once)", accessSignedIn},
 	"DELETE /api/v1/credentials/{id}":                                {"Revoke one of your credentials", accessSignedIn},

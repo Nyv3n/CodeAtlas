@@ -7,6 +7,7 @@
   import { api, session } from '../../lib/session';
   import ProjectConnect from './ProjectConnect.svelte';
   import ProjectLibraries from './ProjectLibraries.svelte';
+  import ProjectOutcomes from './ProjectOutcomes.svelte';
   import ProjectSettings from './ProjectSettings.svelte';
   import ProjectSharing from './ProjectSharing.svelte';
   import { languageLabel, notFound, problemText, type Project } from './project';
@@ -30,6 +31,7 @@
     { id: 'libraries', label: 'Libraries', icon: 'library', owner: false },
     { id: 'sharing', label: 'Sharing', icon: 'users', owner: true },
     { id: 'connect', label: 'Connect an agent', icon: 'bot', owner: false },
+    { id: 'outcomes', label: 'Outcomes', icon: 'chart-column', owner: false },
     { id: 'settings', label: 'Settings', icon: 'settings', owner: true },
   ];
   const tabs = $derived(
@@ -98,6 +100,8 @@
       <ProjectSharing {project} onchange={changed} onreload={load} />
     {:else if tab === 'connect'}
       <ProjectConnect {project} />
+    {:else if tab === 'outcomes'}
+      <ProjectOutcomes {project} />
     {:else if tab === 'settings'}
       <ProjectSettings {project} onchange={changed} />
     {/if}

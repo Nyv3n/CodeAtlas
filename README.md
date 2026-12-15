@@ -133,7 +133,8 @@ scripts/setup.ps1                      # or sh scripts/setup.sh
 ```
 
 `restore` refuses a data directory that already holds a database. Request history is kept 90 days
-(`ATLAS_RETENTION_REQUESTS_DAYS`), the audit log 365 days (`ATLAS_AUDIT_RETENTION_DAYS`); older entries are deleted at
+(`ATLAS_RETENTION_REQUESTS_DAYS`), searches with a known outcome 730 days (`ATLAS_RETENTION_OUTCOMES_DAYS`), the audit
+log 365 days (`ATLAS_AUDIT_RETENTION_DAYS`); older entries are deleted at
 start and every hour.
 
 ## If something goes wrong

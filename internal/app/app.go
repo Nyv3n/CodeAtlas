@@ -173,7 +173,7 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	}
 	atlas := sqlite.NewStore(a.DB)
 	catalog := &service.Catalog{St: atlas, Audit: a.Audit, Now: o.Now}
-	creds := &service.Credentials{Projects: &service.Projects{Catalog: catalog, St: atlas}, Tokens: a.Tokens, PublicURL: base}
+	creds := &service.Credentials{Projects: &service.Projects{Catalog: catalog, St: atlas, OutcomeDays: c.OutcomeRetentionDays}, Tokens: a.Tokens, PublicURL: base}
 	a.creds = creds
 	oauth, err := oauthas.New(st.OAuth, oauthas.Options{Issuer: base, ResourceFor: atlasmcp.ResourceFor,
 		Scopes: []string{atlasmcp.Scope}, StaticClients: []oauthas.StaticClient{ScriptClient},
@@ -223,7 +223,7 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	if err := a.Jobs.Start(context.Background(), c.IndexJobs); err != nil {
 		return err
 	}
-	a.house = &service.Housekeeping{St: atlas, RequestDays: c.RequestRetentionDays, Log: a.Log, Now: o.Now,
+	a.house = &service.Housekeeping{St: atlas, RequestDays: c.RequestRetentionDays, OutcomeDays: c.OutcomeRetentionDays, Log: a.Log, Now: o.Now,
 		Kit: []func(context.Context) error{
 			func(ctx context.Context) error {
 				return a.Audit.Sweep(ctx, time.Duration(k.AuditRetentionDays)*24*time.Hour)

@@ -31,6 +31,7 @@ type Config struct {
 	EmbedThreads, IndexJobs int
 	Limits                  Limits
 	RequestRetentionDays    int
+	OutcomeRetentionDays    int // searches with a known outcome
 	// Warnings are non-fatal notes, e.g. an inline secret ignored in favour of its file.
 	Warnings []string
 }
@@ -71,6 +72,8 @@ func Load(env func(string) (string, bool), environ []string) (Config, error) {
 		BatchMB:      l.Int("LIMIT_BATCH_MB", 5, 1, 1024),
 	}
 	c.RequestRetentionDays = l.Int("RETENTION_REQUESTS_DAYS", 90, 1, 3650)
+	// searches with a known outcome are the cases on which labels and models are checked: kept longer, never shorter
+	c.OutcomeRetentionDays = max(l.Int("RETENTION_OUTCOMES_DAYS", 730, 1, 3650), c.RequestRetentionDays)
 	err := l.Finish()
 	c.Warnings = l.Warnings()
 	return c, err
@@ -90,5 +93,6 @@ func (c Config) Effective() []kitconfig.Setting {
 		kitconfig.Setting{Name: "ATLAS_LIMIT_FILE_MB", Value: itoa(c.Limits.FileMB)},
 		kitconfig.Setting{Name: "ATLAS_LIMIT_BATCH_MB", Value: itoa(c.Limits.BatchMB)},
 		kitconfig.Setting{Name: "ATLAS_RETENTION_REQUESTS_DAYS", Value: itoa(c.RequestRetentionDays)},
+		kitconfig.Setting{Name: "ATLAS_RETENTION_OUTCOMES_DAYS", Value: itoa(c.OutcomeRetentionDays)},
 	)
 }

@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strconv"
 
@@ -47,10 +48,13 @@ func (st *Store) LogRequest(ctx context.Context, r domain.Request) (int64, error
 	return id, err
 }
 
-// RecentSearches are account's newest successful searches in a project since a time (unix milliseconds), newest first.
+// RecentSearches are account's newest successful searches in a project since a time (unix milliseconds) whose
+// outcome is not known yet, newest first. A search gets one outcome: once it is known, later edits are about
+// something else.
 func (st *Store) RecentSearches(ctx context.Context, account, project, since int64, limit int) ([]domain.Request, error) {
 	rows, err := st.db.R.QueryContext(ctx, `SELECT id, at, coalesce(query, ''), coalesce(args, '{}'), coalesce(results, '[]')
 		FROM requests WHERE account_id = ? AND project_id = ? AND tool = 'search' AND at >= ? AND error IS NULL
+		AND NOT EXISTS (SELECT 1 FROM search_outcomes o WHERE o.request_id = requests.id)
 		ORDER BY at DESC, id DESC LIMIT ?`, account, project, since, limit)
 	if err != nil {
 		return nil, err
@@ -146,6 +150,68 @@ func (st *Store) Requests(ctx context.Context, account int64, limit int, before 
 			return nil, err
 		}
 		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Reads are the entries account opened with get_symbol in a project since a time (unix milliseconds): the name each
+// call resolved to and when, oldest first.
+func (st *Store) Reads(ctx context.Context, account, project, since int64) ([]domain.Read, error) {
+	rows, err := st.db.R.QueryContext(ctx, `SELECT at, coalesce(results, '[]') FROM requests
+		WHERE account_id = ? AND project_id = ? AND tool = 'get_symbol' AND at >= ? AND error IS NULL ORDER BY at, id`, account, project, since)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.Read
+	for rows.Next() {
+		var at int64
+		var res string
+		if err := rows.Scan(&at, &res); err != nil {
+			return nil, err
+		}
+		var names []struct {
+			FQN string `json:"fqn"`
+		}
+		_ = json.Unmarshal([]byte(res), &names)
+		for _, n := range names {
+			if n.FQN != "" {
+				out = append(out, domain.Read{At: at, FQN: n.FQN})
+			}
+		}
+	}
+	return out, rows.Err()
+}
+
+// SaveOutcome records what came of a search, once: a later edit does not change a known outcome. It answers whether
+// the outcome is new.
+func (st *Store) SaveOutcome(ctx context.Context, o domain.Outcome) (bool, error) {
+	res, err := st.db.W.ExecContext(ctx, `INSERT OR IGNORE INTO search_outcomes (request_id, account_id, project_id, at, outcome, fqn, firm, detail)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM requests WHERE id = ?)`,
+		o.RequestID, o.AccountID, o.ProjectID, o.At, o.Outcome, o.FQN, o.Firm, o.Detail, o.RequestID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// Outcomes are account's searches with a known outcome in a project, newest first, each with its query and sketch.
+func (st *Store) Outcomes(ctx context.Context, account, project int64, limit int) ([]domain.Outcome, error) {
+	rows, err := st.db.R.QueryContext(ctx, `SELECT o.request_id, o.at, o.outcome, o.fqn, o.firm, o.detail, r.at, coalesce(r.query, ''),
+		coalesce(r.args, '{}'), coalesce(r.verdict, '') FROM search_outcomes o JOIN requests r ON r.id = o.request_id
+		WHERE o.account_id = ? AND o.project_id = ? ORDER BY o.at DESC, o.request_id DESC LIMIT ?`, account, project, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.Outcome
+	for rows.Next() {
+		o := domain.Outcome{AccountID: account, ProjectID: project}
+		if err := rows.Scan(&o.RequestID, &o.At, &o.Outcome, &o.FQN, &o.Firm, &o.Detail, &o.SearchedAt, &o.Query, &o.Args, &o.Verdict); err != nil {
+			return nil, err
+		}
+		out = append(out, o)
 	}
 	return out, rows.Err()
 }
