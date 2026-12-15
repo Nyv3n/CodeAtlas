@@ -9,20 +9,21 @@ import (
 	"slices"
 	"sync"
 
-	"codeatlas/internal/embed"
 	"codeatlas/internal/index"
 )
 
 // VectorCacheBytes bounds the vector matrices kept in memory; the least recently used library goes first.
 const VectorCacheBytes = 512 << 20
 
-// matrix is one library's vectors in entry id order: each unit-length row as embed.Dim int8 values and one float32
+// matrix is one library's vectors of one channel in entry id order: each unit-length row as dim int8 values and one float32
 // scale (symmetric, scale = max|x|/127), a quarter of the float32 size (research R6). Scores from it rank; shown
 // similarities and the head of the ranking are re-scored exactly from the stored float32 vectors.
 type matrix struct {
 	gen   int64
+	dim   int
+	model string
 	ids   []int64
-	q     []int8    // len(ids) × embed.Dim
+	q     []int8    // len(ids) × dim
 	scale []float32 // one per row
 	used  uint64
 }
@@ -104,7 +105,7 @@ func (m *matrix) scored(q []float32, in []bool, k int) []hit {
 				if !in[i] {
 					continue
 				}
-				x := hit{i, int8Score(qq, sq, m.q[i*embed.Dim:(i+1)*embed.Dim], m.scale[i])}
+				x := hit{i, int8Score(qq, sq, m.q[i*m.dim:(i+1)*m.dim], m.scale[i])}
 				if h.Len() < k {
 					heap.Push(&h, x)
 				} else if better(x, h[0]) {
@@ -158,15 +159,21 @@ type mask struct {
 	in  []bool
 }
 
+// vecKey names a cached matrix or mask: a library (or a release) and a channel.
+type vecKey struct {
+	id      int64
+	channel string
+}
+
 type vectorCache struct {
 	mu    sync.Mutex
-	libs  map[int64]*matrix
-	masks map[int64]*mask
+	libs  map[vecKey]*matrix
+	masks map[vecKey]*mask
 	clock uint64
 }
 
 func newVectorCache() vectorCache {
-	return vectorCache{libs: map[int64]*matrix{}, masks: map[int64]*mask{}}
+	return vectorCache{libs: map[vecKey]*matrix{}, masks: map[vecKey]*mask{}}
 }
 
 func (e *Engine) indexGen(ctx context.Context, lib int64) (int64, error) {
@@ -184,28 +191,32 @@ func (e *Engine) indexGen(ctx context.Context, lib int64) (int64, error) {
 	return gen, rows.Err()
 }
 
-// vectors returns a library's matrix, read again when the library changed.
-func (e *Engine) vectors(ctx context.Context, lib int64) (*matrix, error) {
+// vectors returns a library's matrix of one vector kind, read again when the library changed. Vectors of another
+// model than the kind's are stale and left out.
+func (e *Engine) vectors(ctx context.Context, lib int64, k index.VectorKind) (*matrix, error) {
+	key := vecKey{lib, k.Channel}
 	gen, err := e.indexGen(ctx, lib)
 	if err != nil {
 		return nil, err
 	}
 	c := &e.vec
 	c.mu.Lock()
-	if m, ok := c.libs[lib]; ok && m.gen == gen {
+	if m, ok := c.libs[key]; ok && m.gen == gen && m.model == k.Model() {
 		c.clock++
 		m.used = c.clock
 		c.mu.Unlock()
 		return m, nil
 	}
 	c.mu.Unlock()
-	rows, err := e.DB.QueryContext(ctx, `SELECT symbol_id, vec FROM embeddings WHERE lib_id = ? ORDER BY symbol_id`, lib)
+	dim := k.Emb.Dim()
+	rows, err := e.DB.QueryContext(ctx, `SELECT symbol_id, vec FROM vectors WHERE lib_id = ? AND channel = ? AND model = ?
+		AND length(vec) = ? ORDER BY symbol_id`, lib, k.Channel, k.Model(), 4*dim)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	m := &matrix{gen: gen}
-	v := make([]float32, embed.Dim)
+	m := &matrix{gen: gen, dim: dim, model: k.Model()}
+	v := make([]float32, dim)
 	for rows.Next() {
 		var id int64
 		var b []byte
@@ -222,19 +233,20 @@ func (e *Engine) vectors(ctx context.Context, lib int64) (*matrix, error) {
 	defer c.mu.Unlock()
 	c.clock++
 	m.used = c.clock
-	c.libs[lib] = m
+	c.libs[key] = m
 	total := 0
 	for _, x := range c.libs {
 		total += x.bytes()
 	}
 	for total > VectorCacheBytes {
-		var oldest int64 = -1
+		var oldest vecKey
+		found := false
 		for id, x := range c.libs {
-			if id != lib && (oldest < 0 || x.used < c.libs[oldest].used) {
-				oldest = id
+			if id != key && (!found || x.used < c.libs[oldest].used) {
+				oldest, found = id, true
 			}
 		}
-		if oldest < 0 {
+		if !found {
 			break
 		}
 		total -= c.libs[oldest].bytes()
@@ -244,10 +256,11 @@ func (e *Engine) vectors(ctx context.Context, lib int64) (*matrix, error) {
 }
 
 // releaseMask tells for each row of the library's matrix whether that entry exists in the release.
-func (e *Engine) releaseMask(ctx context.Context, m *matrix, release int64) ([]bool, error) {
+func (e *Engine) releaseMask(ctx context.Context, m *matrix, channel string, release int64) ([]bool, error) {
 	c := &e.vec
+	key := vecKey{release, channel}
 	c.mu.Lock()
-	if k, ok := c.masks[release]; ok && k.gen == m.gen && k.n == len(m.ids) {
+	if k, ok := c.masks[key]; ok && k.gen == m.gen && k.n == len(m.ids) {
 		c.mu.Unlock()
 		return k.in, nil
 	}
@@ -275,9 +288,9 @@ func (e *Engine) releaseMask(ctx context.Context, m *matrix, release int64) ([]b
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(c.masks) > 2000 {
-		c.masks = map[int64]*mask{}
+		c.masks = map[vecKey]*mask{}
 	}
-	c.masks[release] = &mask{gen: m.gen, n: len(m.ids), in: in}
+	c.masks[key] = &mask{gen: m.gen, n: len(m.ids), in: in}
 	return in, nil
 }
 
@@ -294,24 +307,26 @@ func unitRow(b []byte, v []float32) {
 	}
 }
 
-// exactCosines are the full-precision similarities of q to the stored vectors of ids; ids without a vector are absent.
-func (e *Engine) exactCosines(ctx context.Context, ids []int64, q []float32) (map[int64]float32, error) {
+// exactCosines are the full-precision similarities of q to the stored vectors of ids in one vector kind; ids
+// without a current vector are absent.
+func (e *Engine) exactCosines(ctx context.Context, k index.VectorKind, ids []int64, q []float32) (map[int64]float32, error) {
 	out := map[int64]float32{}
 	for i := 0; i < len(ids); i += 500 {
-		if err := e.exactChunk(ctx, ids[i:min(i+500, len(ids))], q, out); err != nil {
+		if err := e.exactChunk(ctx, k, ids[i:min(i+500, len(ids))], q, out); err != nil {
 			return nil, err
 		}
 	}
 	return out, nil
 }
 
-func (e *Engine) exactChunk(ctx context.Context, ids []int64, q []float32, out map[int64]float32) error {
-	rows, err := e.DB.QueryContext(ctx, `SELECT symbol_id, vec FROM embeddings WHERE symbol_id IN `+idList(ids)) //nolint:gosec // integer ids
+func (e *Engine) exactChunk(ctx context.Context, k index.VectorKind, ids []int64, q []float32, out map[int64]float32) error {
+	query := `SELECT symbol_id, vec FROM vectors WHERE channel = ? AND model = ? AND length(vec) = ? AND symbol_id IN ` + idList(ids) //nolint:gosec // G202: integer ids
+	rows, err := e.DB.QueryContext(ctx, query, k.Channel, k.Model(), 4*len(q))
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
-	v := make([]float32, embed.Dim)
+	v := make([]float32, len(q))
 	for rows.Next() {
 		var id int64
 		var b []byte

@@ -12,7 +12,6 @@ import (
 	"github.com/Nyv3n/webmcp-kit/httpx"
 
 	"codeatlas/internal/domain"
-	"codeatlas/internal/embed"
 	"codeatlas/internal/index"
 )
 
@@ -21,11 +20,11 @@ import (
 
 // Indexing serves the script interface and the website's uploads.
 type Indexing struct {
-	Cred  *Credentials
-	Jobs  *Jobs
-	Index index.DB
-	Emb   embed.Embedder
-	Now   func() time.Time
+	Cred    *Credentials
+	Jobs    *Jobs
+	Index   index.DB
+	Vectors index.Vectors
+	Now     func() time.Time
 }
 
 var (
@@ -229,7 +228,7 @@ func (ix *Indexing) Files(ctx context.Context, m domain.Member, lib LibraryView,
 	if err != nil {
 		return FilesResult{}, err
 	}
-	if _, err := index.EmbedMissing(ctx, ix.Index, ix.Emb, lib.ID); err != nil {
+	if _, err := index.EmbedMissing(ctx, ix.Index, ix.Vectors, lib.ID); err != nil {
 		return FilesResult{}, err
 	}
 	res.Indexed, res.Removed, res.Entries, res.NewEntries, res.LanguageVersion = len(sources), len(gone), rep.Symbols, rep.NewEntries, rep.LanguageVersion
@@ -289,7 +288,7 @@ func (ix *Indexing) Describe(ctx context.Context, m domain.Member, lib LibraryVi
 	if _, err := ix.Cred.needMaintain(ctx, m, lib.ID); err != nil {
 		return 0, errScriptLibrary
 	}
-	return index.SetSummaries(ctx, ix.Index, ix.Emb, lib.ID, items, &m.ID, cutRunes(model, 80), ix.now())
+	return index.SetSummaries(ctx, ix.Index, ix.Vectors, lib.ID, items, &m.ID, cutRunes(model, 80), ix.now())
 }
 
 func (ix *Indexing) now() time.Time {

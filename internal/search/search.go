@@ -299,16 +299,21 @@ func (e *Engine) Search(ctx context.Context, sc Scope, q Query) (Result, error) 
 }
 
 type searchRun struct {
-	e        *Engine
-	rq       *request
-	rowSQL   string
-	args     []any
-	allowed  map[int64]*Entry
-	seen     map[int64]bool
-	simQ     []float32 // the first vector query: shown similarities are to it
-	pool     []int64
-	releases []struct{ id, lib int64 }
-	libIDs   []int64
+	e         *Engine
+	rq        *request
+	rowSQL    string
+	cond      string // the request's conditions on symbols s and symbol_versions sv
+	args      []any
+	info      Obj
+	allowed   map[int64]*Entry
+	seen      map[int64]bool
+	simQ      []float32 // the first vector query: shown similarities are to it
+	simKind   index.VectorKind
+	pool      []int64
+	ranked    int // channels that have ranked so far
+	sigScores map[int64]float64
+	releases  []struct{ id, lib int64 }
+	libIDs    []int64
 }
 
 func (r *searchRun) admit(ctx context.Context, ids []int64) error {
@@ -339,14 +344,14 @@ const (
 	ExactHead        = 128
 )
 
-func (r *searchRun) byVector(ctx context.Context, text string) ([]int64, error) {
+func (r *searchRun) byVector(ctx context.Context, kind index.VectorKind, text string) ([]int64, error) {
 	type libScan struct {
 		m  *matrix
 		in []bool
 	}
 	var scans []libScan
 	for _, lib := range r.libIDs {
-		m, err := r.e.vectors(ctx, lib)
+		m, err := r.e.vectors(ctx, lib, kind)
 		if err != nil {
 			return nil, err
 		}
@@ -358,7 +363,7 @@ func (r *searchRun) byVector(ctx context.Context, text string) ([]int64, error) 
 			if rel.lib != lib {
 				continue
 			}
-			k, err := r.e.releaseMask(ctx, m, rel.id)
+			k, err := r.e.releaseMask(ctx, m, kind.Channel, rel.id)
 			if err != nil {
 				return nil, err
 			}
@@ -371,12 +376,12 @@ func (r *searchRun) byVector(ctx context.Context, text string) ([]int64, error) 
 	if len(scans) == 0 {
 		return nil, nil
 	}
-	qv, err := r.e.Emb.Query(text)
+	qv, err := kind.Emb.Query(text)
 	if err != nil {
 		return nil, err
 	}
 	if r.simQ == nil {
-		r.simQ = qv
+		r.simQ, r.simKind = qv, kind
 	}
 	type cand struct {
 		id    int64
@@ -405,7 +410,7 @@ func (r *searchRun) byVector(ctx context.Context, text string) ([]int64, error) 
 	for i := range head {
 		head[i] = all[i].id
 	}
-	exact, err := r.e.exactCosines(ctx, head, qv)
+	exact, err := r.e.exactCosines(ctx, kind, head, qv)
 	if err != nil {
 		return nil, err
 	}
@@ -438,7 +443,8 @@ const keywordSQL = `SELECT h.id, h.b FROM (SELECT rowid AS id, bm25(%s, 4.0, 1.0
 	`ORDER BY b LIMIT 400) h CROSS JOIN symbols s ON s.id = h.id CROSS JOIN symbol_versions sv ON sv.symbol_id = h.id ` +
 	`WHERE %s ORDER BY h.b, h.id LIMIT 100`
 
-func (r *searchRun) byKeyword(ctx context.Context, where string, fq string) ([]int64, error) {
+func (r *searchRun) byKeyword(ctx context.Context, fq string) ([]int64, error) {
+	where := r.cond
 	// One query per library, run in parallel on the read pool: each takes its library's best 400 FTS hits, keeps those
 	// that pass the request's conditions and returns its first 100 by (bm25, id). Merging those by the same order
 	// gives exactly the first 100 of the single UNION ALL query this replaced.
@@ -550,7 +556,8 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 		args = append(args, q.Package+"%")
 	}
 	cond := strings.Join(where, " AND ")
-	r := &searchRun{e: e, rq: rq, args: args, allowed: map[int64]*Entry{}, seen: map[int64]bool{},
+	r := &searchRun{e: e, rq: rq, cond: cond, args: args, info: info, allowed: map[int64]*Entry{}, seen: map[int64]bool{},
+		sigScores: map[int64]float64{},
 		rowSQL: `SELECT s.id, s.lib_id, s.key, s.content_hash, s.kind, s.package, s.owner, s.name, s.fqn, s.signature,
 			s.modifiers, s.visibility, s.is_static, s.return_type, s.params, s.throws, s.extends, s.javadoc, s.source,
 			s.annotations, s.deprecated, sv.file, sv.line_start, sv.line_end, sv.usage_count, sv.version_id,
@@ -574,112 +581,29 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 
 	var rankings [][]int64
 	var names []string
-	sketch := ParseSketch(q.Code, language)
-	if sketch != nil {
-		info["sketch"] = sketch
-	} else {
-		info["sketch"] = nil
-	}
-	signature := q.Signature
-	if sketch != nil && strings.TrimSpace(signature) == "" {
-		signature = sketch.Signature
-		info["signature_from_sketch"] = true
-	}
-	if signature != "" {
-		info["signature"] = signature
-	} else {
-		info["signature"] = nil
-	}
-	code, query := strings.TrimSpace(q.Code), strings.TrimSpace(q.Query)
-	if code != "" && e.Emb != nil {
-		text := code
-		if query != "" {
-			text = query + "\n" + code
+	var weights []float64
+	ask := asked(q, language, info)
+	code := ask.Code
+	for _, ch := range e.Channels.For(language) {
+		cq, ok := ch.Ask(ask)
+		if !ok {
+			continue
 		}
-		rk, err := r.byVector(ctx, text)
+		r.ranked = len(rankings)
+		rk, err := ch.Rank(ctx, r, cq)
 		if err != nil {
 			return res, err
 		}
-		rankings, names = append(rankings, rk), append(names, "sketch")
+		rankings, names, weights = append(rankings, rk), append(names, ch.Name()), append(weights, ch.Weight())
 	}
-	if query != "" {
-		fq := FTSQuery(q.Query)
-		info["fts_query"] = fq
-		if fq != "" {
-			rk, err := r.byKeyword(ctx, cond, fq)
-			if err != nil {
-				return res, err
-			}
-			rankings, names = append(rankings, rk), append(names, "keyword")
-		}
-		if e.Emb != nil && code == "" {
-			rk, err := r.byVector(ctx, q.Query)
-			if err != nil {
-				return res, err
-			}
-			rankings, names = append(rankings, rk), append(names, "semantic")
-		}
-	}
-	var sq sigQuery
-	sq.params, sq.hasParams, sq.ret, sq.hasRet = ParseSignature(signature)
-	sigScores := map[int64]float64{}
-	var sigOrder []int64
-	if sq.hasParams || sq.hasRet {
-		size := 0
-		for _, rel := range r.releases {
-			n, err := e.ReleaseSize(ctx, rel.id)
-			if err != nil {
-				return res, err
-			}
-			size += n
-		}
-		var sigRows []*Entry
-		if size <= SignatureScanMax || len(rankings) == 0 {
-			all, err := e.entries(ctx, r.rowSQL+" AND s.kind IN ('method','constructor')", r.args...)
-			if err != nil {
-				return res, err
-			}
-			for i := range all {
-				sigRows = append(sigRows, &all[i])
-			}
-		} else {
-			if err := r.admit(ctx, r.pool); err != nil {
-				return res, err
-			}
-			seen := map[int64]bool{}
-			for _, id := range r.pool {
-				if !seen[id] && r.allowed[id] != nil {
-					seen[id] = true
-					sigRows = append(sigRows, r.allowed[id])
-				}
-			}
-			info["signature_scope"] = "candidates"
-		}
-		for _, row := range sigRows {
-			if row.Kind != "method" && row.Kind != "constructor" {
-				continue
-			}
-			if s := signatureScore(sq, row); s >= 0.5 {
-				if _, ok := sigScores[row.ID]; !ok {
-					sigOrder = append(sigOrder, row.ID)
-				}
-				sigScores[row.ID] = s
-				if r.allowed[row.ID] == nil {
-					r.allowed[row.ID] = row
-				}
-			}
-		}
-		rk := slices.Clone(sigOrder)
-		slices.SortStableFunc(rk, func(a, b int64) int { return cmpDesc(sigScores[a], sigScores[b]) })
-		rankings, names = append(rankings, rk[:min(100, len(rk))]), append(names, "signature")
-	}
+	sigScores := r.sigScores
 
 	fused := map[int64]float64{}
 	var order []int64
 	ranks := map[int64]Obj{}
 	rankers := Obj{}
-	for _, n := range names {
-		rankers[n] = weight(n)
+	for i, n := range names {
+		rankers[n] = weights[i]
 	}
 	info["rankers"] = rankers
 	for i, rk := range rankings {
@@ -688,7 +612,7 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 				order = append(order, id)
 				ranks[id] = Obj{}
 			}
-			fused[id] += weight(names[i]) / float64(60+pos)
+			fused[id] += weights[i] / float64(60+pos)
 			ranks[id][names[i]] = pos + 1
 		}
 	}
@@ -771,7 +695,7 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 		res.Results = append(res.Results, o)
 	}
 	if r.simQ != nil {
-		exact, err := e.exactCosines(ctx, top, r.simQ)
+		exact, err := e.exactCosines(ctx, r.simKind, top, r.simQ)
 		if err != nil {
 			return res, err
 		}
@@ -803,13 +727,6 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 type factor struct {
 	name string
 	v    float64
-}
-
-func weight(name string) float64 {
-	if w, ok := RankerWeights[name]; ok {
-		return w
-	}
-	return 1
 }
 
 func cmpDesc(a, b float64) int {

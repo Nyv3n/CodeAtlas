@@ -14,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	"codeatlas/internal/domain"
-	"codeatlas/internal/embed"
 	"codeatlas/internal/index"
 	"codeatlas/internal/search"
 	"codeatlas/internal/settings"
@@ -56,8 +55,9 @@ type Retrieval struct {
 	St     RetrievalStore
 	Engine *search.Engine
 	Index  index.DB
-	Emb    embed.Embedder
-	Limits settings.Limits
+	// Vectors are the vector kinds made for indexed entries.
+	Vectors index.Vectors
+	Limits  settings.Limits
 	// Scope resolves a member's scope in a project (ErrNotFound when it is not theirs to use); project 0 is
 	// everything the member may read.
 	Scope func(ctx context.Context, m domain.Member, project int64) (search.Scope, error)
@@ -535,7 +535,7 @@ func (r *Retrieval) SubmitDescriptions(ctx context.Context, c Caller, library st
 				d.Text = strings.TrimSpace(d.Text)
 				rows = append(rows, d)
 			}
-			n, err := index.SetSummaries(ctx, r.Index, r.Emb, e.LibraryID, rows, &m.ID, cutRunes(model, 80), r.now())
+			n, err := index.SetSummaries(ctx, r.Index, r.Vectors, e.LibraryID, rows, &m.ID, cutRunes(model, 80), r.now())
 			if err != nil {
 				return nil, err
 			}

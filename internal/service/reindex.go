@@ -113,7 +113,7 @@ func (r *Retrieval) linkEdit(ctx context.Context, m domain.Member, project, lib 
 		refs[x] = true
 	}
 	link := func(req recentSearch, lib int64, key, fqn, how string, score float64) (bool, error) {
-		return index.AddQueryLink(ctx, r.Index, r.Emb, index.QueryLink{Request: req.id, Library: lib, Key: key, FQN: fqn,
+		return index.AddQueryLink(ctx, r.Index, r.Vectors, index.QueryLink{Request: req.id, Library: lib, Key: key, FQN: fqn,
 			Query: req.alias(), How: how, Score: score, Account: &m.ID, At: now})
 	}
 	for _, q := range reqs {
@@ -340,7 +340,7 @@ func (r *Retrieval) Reindex(ctx context.Context, c Caller, files, deleted []any,
 	if err != nil {
 		return nil, err
 	}
-	if _, err := index.EmbedMissing(ctx, r.Index, r.Emb, lib); err != nil {
+	if _, err := index.EmbedMissing(ctx, r.Index, r.Vectors, lib); err != nil {
 		return nil, err
 	}
 	_, now, err := r.scope(ctx, c) // the scope now includes what was just indexed

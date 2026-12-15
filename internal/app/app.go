@@ -211,11 +211,12 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	rest.Libraries{C: catalog}.Register(mux)
 	rest.Projects{C: creds}.Register(mux)
 	ix := index.DB{Tx: a.DB, R: a.DB.R}
-	a.Jobs = &service.Jobs{St: atlas, Index: ix, Emb: o.Embedder, Limits: c.Limits, Dir: filepath.Join(k.DataDir, "jobs"),
+	vectors := index.LegacyVectors(o.Embedder)
+	a.Jobs = &service.Jobs{St: atlas, Index: ix, Vectors: vectors, Limits: c.Limits, Dir: filepath.Join(k.DataDir, "jobs"),
 		Log: a.Log, Now: o.Now}
 	forge := &service.Forge{St: atlas, Catalog: catalog, Jobs: a.Jobs, Box: box, Client: o.ForgeClient}
 	a.Jobs.Fetch = forge
-	indexing := &service.Indexing{Cred: creds, Jobs: a.Jobs, Index: ix, Emb: o.Embedder, Now: o.Now}
+	indexing := &service.Indexing{Cred: creds, Jobs: a.Jobs, Index: ix, Vectors: vectors, Now: o.Now}
 	rest.Sources{C: creds, F: forge}.Register(mux)
 	if err := a.Jobs.Start(context.Background(), c.IndexJobs); err != nil {
 		return err
@@ -236,8 +237,8 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	rest.RegisterFallback(mux)
 	oauth.Routes(mux)
 	oauth.API(mux, handlers.OAuthCaller)
-	retrieval := &service.Retrieval{St: atlas, Engine: search.New(a.DB.R, o.Embedder),
-		Index: index.DB{Tx: a.DB, R: a.DB.R}, Emb: o.Embedder, Limits: c.Limits, Now: o.Now,
+	retrieval := &service.Retrieval{St: atlas, Engine: search.New(a.DB.R, vectors),
+		Index: index.DB{Tx: a.DB, R: a.DB.R}, Vectors: vectors, Limits: c.Limits, Now: o.Now,
 		Scope: func(ctx context.Context, m domain.Member, project int64) (search.Scope, error) {
 			if project == 0 {
 				return atlas.ReadableScope(ctx, m)

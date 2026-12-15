@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 
-	"codeatlas/internal/embed"
 	"codeatlas/internal/index"
 )
 
@@ -27,17 +26,19 @@ func inputf(format string, args ...any) error { return InputError(fmt.Sprintf(fo
 
 // Engine runs retrieval over the index database's read pool.
 type Engine struct {
-	DB  *sql.DB
-	Emb embed.Embedder // nil: keyword and signature ranking only
-	vec vectorCache
+	DB *sql.DB
+	// Channels chooses the channels of a search by language.
+	Channels Registry
+	vec      vectorCache
 
 	sizeMu sync.Mutex
 	sizes  map[int64][2]int64 // release id → {index_gen of its library, entry count}
 }
 
-// New returns an engine over the read pool db.
-func New(db *sql.DB, emb embed.Embedder) *Engine {
-	return &Engine{DB: db, Emb: emb, vec: newVectorCache(), sizes: map[int64][2]int64{}}
+// New returns an engine over the read pool db with the default channels over the given vector kinds (none: keyword
+// and signature only).
+func New(db *sql.DB, vs index.Vectors) *Engine {
+	return &Engine{DB: db, Channels: Registry{Default: DefaultChannels(vs)}, vec: newVectorCache(), sizes: map[int64][2]int64{}}
 }
 
 // Entry is one entry as a lookup reads it: the symbol and the release it is read from.
