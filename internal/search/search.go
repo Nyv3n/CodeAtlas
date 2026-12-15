@@ -380,7 +380,8 @@ type searchRun struct {
 	info      Obj
 	allowed   map[int64]*Entry
 	seen      map[int64]bool
-	channel   Channel  // the channel that is ranking
+	channel   Channel // the channel that is ranking
+	ahead     map[queryKey]*queryVec
 	asks      []vecAsk // the vector queries so far: labels come from the cosines to them
 	pool      []int64
 	ranked    int // channels that have ranked so far
@@ -417,6 +418,40 @@ const (
 	ExactHead        = 128
 )
 
+// queryVec is a request text's vector, being made or made.
+type queryVec struct {
+	done chan struct{}
+	vec  []float32
+	err  error
+}
+
+type queryKey struct{ model, text string }
+
+// embedAhead starts embedding a request text for a vector kind. The search starts all of its texts before it ranks,
+// so they are embedded side by side, and by one run of a model where two channels share it.
+func (r *searchRun) embedAhead(kind index.VectorKind, text string) {
+	k := queryKey{kind.Emb.Model(), text}
+	if r.ahead == nil {
+		r.ahead = map[queryKey]*queryVec{}
+	}
+	if r.ahead[k] != nil {
+		return
+	}
+	q := &queryVec{done: make(chan struct{})}
+	r.ahead[k] = q
+	go func() {
+		defer close(q.done)
+		q.vec, q.err = kind.Emb.Query(text)
+	}()
+}
+
+func (r *searchRun) queryVector(kind index.VectorKind, text string) ([]float32, error) {
+	r.embedAhead(kind, text)
+	q := r.ahead[queryKey{kind.Emb.Model(), text}]
+	<-q.done
+	return q.vec, q.err
+}
+
 func (r *searchRun) byVector(ctx context.Context, kind index.VectorKind, text string) ([]int64, error) {
 	type libScan struct {
 		m  *matrix
@@ -449,7 +484,7 @@ func (r *searchRun) byVector(ctx context.Context, kind index.VectorKind, text st
 	if len(scans) == 0 {
 		return nil, nil
 	}
-	qv, err := kind.Emb.Query(text)
+	qv, err := r.queryVector(kind, text)
 	if err != nil {
 		return nil, err
 	}
@@ -661,11 +696,25 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 	var names []string
 	var weights []float64
 	ask := asked(q, language, info)
+	type asking struct {
+		ch Channel
+		q  any
+	}
+	var asks []asking
 	for _, ch := range e.Channels.For(language) {
 		cq, ok := ch.Ask(ask)
 		if !ok {
 			continue
 		}
+		asks = append(asks, asking{ch, cq})
+		if kind := ch.Indexes(); kind != nil { // the model work of all channels runs side by side
+			if text, ok := cq.(string); ok {
+				r.embedAhead(*kind, text)
+			}
+		}
+	}
+	for _, a := range asks {
+		ch, cq := a.ch, a.q
 		r.ranked, r.channel = len(rankings), ch
 		rk, err := ch.Rank(ctx, r, cq)
 		if err != nil {

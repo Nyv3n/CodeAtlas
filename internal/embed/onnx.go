@@ -84,6 +84,21 @@ type ONNX struct {
 	tok     tokenizer
 	session *ort.DynamicAdvancedSession
 	inputs  []string // the model's inputs among input_ids, attention_mask, token_type_ids, in its order
+	queries chan queryJob
+	closed  chan struct{}
+}
+
+// MaxQueryBatch is how many requests waiting for the model are embedded in one run.
+const MaxQueryBatch = 32
+
+type queryJob struct {
+	text string
+	res  chan queryResult
+}
+
+type queryResult struct {
+	vec []float32
+	err error
 }
 
 // The runtime environment is process-wide: one library, counted users.
@@ -166,11 +181,51 @@ func newSession(c Config, model string, tok tokenizer) (*ONNX, error) {
 	if err != nil {
 		return nil, fmt.Errorf("embedder: loading %s: %w", model, err)
 	}
-	return &ONNX{spec: c.Spec, tok: tok, session: s, inputs: names}, nil
+	e := &ONNX{spec: c.Spec, tok: tok, session: s, inputs: names, queries: make(chan queryJob, 4*MaxQueryBatch),
+		closed: make(chan struct{})}
+	go e.serveQueries()
+	return e, nil
+}
+
+// serveQueries embeds the requests' texts one run at a time: whatever arrived while the model was busy forms the
+// next batch. Concurrent runs on one session share its threads and slow each other down far more than they gain,
+// so searches arriving together are answered together instead.
+func (e *ONNX) serveQueries() {
+	for {
+		var jobs []queryJob
+		select {
+		case <-e.closed:
+			return
+		case j := <-e.queries:
+			jobs = append(jobs, j)
+		}
+	drain:
+		for len(jobs) < MaxQueryBatch {
+			select {
+			case j := <-e.queries:
+				jobs = append(jobs, j)
+			default:
+				break drain
+			}
+		}
+		texts := make([]string, len(jobs))
+		for i, j := range jobs {
+			texts[i] = j.text
+		}
+		vs, err := e.Embed(texts)
+		for i, j := range jobs {
+			if err != nil {
+				j.res <- queryResult{err: err}
+				continue
+			}
+			j.res <- queryResult{vec: vs[i]}
+		}
+	}
 }
 
 // Close releases the session, and the runtime environment with its last user.
 func (e *ONNX) Close() error {
+	close(e.closed)
 	err := e.session.Destroy()
 	releaseEnv()
 	return err
@@ -184,11 +239,18 @@ func (e *ONNX) Dim() int { return e.spec.Dim }
 
 // Query implements Embedder.
 func (e *ONNX) Query(text string) ([]float32, error) {
-	v, err := e.Embed([]string{e.spec.QueryPrefix + text})
-	if err != nil {
-		return nil, err
+	job := queryJob{text: e.spec.QueryPrefix + text, res: make(chan queryResult, 1)}
+	select {
+	case e.queries <- job:
+	case <-e.closed:
+		return nil, errors.New("embedder: closed")
 	}
-	return v[0], nil
+	select {
+	case r := <-job.res:
+		return r.vec, r.err
+	case <-e.closed:
+		return nil, errors.New("embedder: closed")
+	}
 }
 
 // Embed implements Embedder. Texts of similar length run together (less padding), in batches of BatchSize.
