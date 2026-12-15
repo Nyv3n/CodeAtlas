@@ -174,6 +174,22 @@
     </div>
   </section>
 
+  {#if project.memory_block}
+    <section class="stack" aria-labelledby="memory-heading">
+      <h2 id="memory-heading">Rules for the agent's memory file</h2>
+      <p class="muted">
+        A connected agent receives the rules on every connect and offers to save this block in its memory file
+        (CLAUDE.md, AGENTS.md or what the client loads at the start of a session). You can also paste it in by hand.
+        It holds the rules only, version {project.memory_block.version}; an agent replaces an older block when you
+        agree.
+      </p>
+      <div class="copy-block">
+        <pre class="mono">{project.memory_block.text}</pre>
+        <CopyButton text={project.memory_block.text} label="Copy" title="Copy the rules block" />
+      </div>
+    </section>
+  {/if}
+
   <section class="stack" aria-labelledby="credentials-heading">
     <div class="section-head">
       <h2 id="credentials-heading">Your connection credentials</h2>

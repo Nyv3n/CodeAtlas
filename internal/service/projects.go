@@ -115,6 +115,20 @@ type ProjectView struct {
 	HasWorkspace    bool                 `json:"has_workspace"`
 	CreatedAt       int64                `json:"created_at"`
 	Members         []domain.Person      `json:"members,omitempty"`
+	// MemoryBlock is the rules text for an agent's memory file, on the detail only: a person can paste it by hand.
+	MemoryBlock *MemoryBlockView `json:"memory_block,omitempty"`
+}
+
+// MemoryBlockView is the memory block with its version.
+type MemoryBlockView struct {
+	Version int    `json:"version"`
+	Marker  string `json:"marker"`
+	Text    string `json:"text"`
+}
+
+// TheMemoryBlock is the current memory block.
+func TheMemoryBlock() *MemoryBlockView {
+	return &MemoryBlockView{Version: MemoryBlockVersion, Marker: MemoryBlockMarker(), Text: MemoryBlock()}
 }
 
 // MarshalJSON keeps an empty member list for the owner and leaves it out for everyone else.
@@ -191,7 +205,9 @@ func (p *Projects) Get(ctx context.Context, m domain.Member, id int64) (ProjectV
 	if err != nil {
 		return ProjectView{}, err
 	}
-	return p.view(ctx, m, pr)
+	v, err := p.view(ctx, m, pr)
+	v.MemoryBlock = TheMemoryBlock()
+	return v, err
 }
 
 var slugJunk = regexp.MustCompile(`[^a-z0-9]+`)

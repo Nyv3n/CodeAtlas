@@ -34,6 +34,8 @@ export interface Project {
   created_at: number;
   /** Only for the owner. */
   members?: Person[];
+  /** Detail only: the rules for an agent's memory file. */
+  memory_block?: { version: number; marker: string; text: string };
 }
 
 export interface Credential {

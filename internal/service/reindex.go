@@ -23,7 +23,7 @@ const (
 	linkWindow   = 30 * time.Minute // searches older than this are not linked to an edit
 	linkRecent   = 25               // at most this many of the newest searches are considered
 	linkCreated  = 0.5              // share of the query's words an added entry must cover to count as its answer
-	maxReported  = 20               // problems and missing docs reported per file
+	maxReported  = 20               // problems and documentation issues reported per file
 	maxAddedShow = 50
 )
 
@@ -208,7 +208,8 @@ func (r *Retrieval) linkEdit(ctx context.Context, m domain.Member, project, lib 
 
 // Reindex indexes files the caller sends: without library into the member's working copy of the project, with
 // library and version into that release (maintain right needed). The answer lists calls that do not exist in the
-// indexed code (problems) and new public methods without a doc comment.
+// indexed code (problems), and the public and protected methods, constructors and types of the sent files that have
+// no doc comment (missing_docs) or one whose descriptive text is too long to embed whole (long_docs).
 func (r *Retrieval) Reindex(ctx context.Context, c Caller, files, deleted []any, library, version, channel string) (any, error) {
 	start := r.now()
 	fail := func(err error) (any, error) {
@@ -347,7 +348,7 @@ func (r *Retrieval) Reindex(ctx context.Context, c Caller, files, deleted []any,
 	if err != nil {
 		return nil, err
 	}
-	problems, missing := []search.Obj{}, []search.Obj{}
+	problems, missing, long := []search.Obj{}, []search.Obj{}, []search.Obj{}
 	var references []string
 	paths := make([]string, 0, len(sources))
 	for p := range sources {
@@ -377,25 +378,23 @@ func (r *Retrieval) Reindex(ctx context.Context, c Caller, files, deleted []any,
 				}
 			}
 		}
-		facts, err := ext.Parse([]byte(text), path)
-		if err != nil {
+	}
+	issues, err := index.DocIssues(ctx, r.Index.R, lib, ver, paths)
+	if err != nil {
+		return nil, err
+	}
+	perFile := map[string]int{}
+	for _, d := range issues {
+		if perFile[d.File]++; perFile[d.File] > maxReported {
 			continue
 		}
-		n := 0
-		for i := range facts.Symbols {
-			s := &facts.Symbols[i]
-			if (s.Kind != "method" && s.Kind != "constructor") || s.Visibility() != "public" || strings.TrimSpace(s.Javadoc) != "" {
-				continue
-			}
-			if n++; n > maxReported {
-				break
-			}
-			types := make([]string, len(s.Params))
-			for j, p := range s.Params {
-				types[j] = p.Type
-			}
-			missing = append(missing, search.Obj{"file": path, "method": s.Name + "(" + strings.Join(types, ", ") + ")"})
+		o := search.Obj{"file": d.File, "kind": d.Kind, "entry": d.Signature}
+		if d.Missing {
+			missing = append(missing, o)
+			continue
 		}
+		o["key"], o["content_hash"], o["length"] = d.Key, d.ContentHash, d.Length
+		long = append(long, o)
 	}
 	var links []search.Obj
 	if len(problems) == 0 {
@@ -419,7 +418,7 @@ func (r *Retrieval) Reindex(ctx context.Context, c Caller, files, deleted []any,
 		skipped = []string{}
 	}
 	out := search.Obj{"library": alias, "version": ver, "indexed": len(sources), "removed": len(removed), "skipped": skipped,
-		"added_entries": addedNames, "problems": problems, "missing_docs": missing, "doc_comment": ext.DocComment(),
+		"added_entries": addedNames, "problems": problems, "missing_docs": missing, "long_docs": long, "doc_comment": ext.DocComment(),
 		"doc_example": ext.DocExample(), "language_version": report.LanguageVersion}
 	if len(links) > 0 {
 		out["linked_searches"] = links

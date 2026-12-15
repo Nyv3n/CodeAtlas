@@ -28,6 +28,7 @@ type CatalogStore interface {
 	AllLibraries(ctx context.Context) ([]domain.LibraryInfo, error)
 	GrantOf(ctx context.Context, library, account int64) (*domain.GrantLevel, error)
 	Releases(ctx context.Context, library int64) ([]domain.Release, error)
+	Undocumented(ctx context.Context, library int64) (missing, total int, err error)
 	Grants(ctx context.Context, library int64) ([]domain.Grant, error)
 	SourceLink(ctx context.Context, library int64) (*domain.SourceLinkInfo, error)
 	SearchMembers(ctx context.Context, q string, limit int) ([]domain.Candidate, error)
@@ -152,6 +153,15 @@ type LibraryView struct {
 	CreatedAt   int64                  `json:"created_at"`
 	SourceLink  *domain.SourceLinkInfo `json:"source_link"`
 	Releases    []domain.Release       `json:"releases"`
+	// Docs counts the entries a search by description can and cannot find; on the detail only, for readers.
+	Docs *DocCounts `json:"docs,omitempty"`
+}
+
+// DocCounts are a library's public and protected methods, constructors and types, and how many of them have no
+// description at all (no doc comment and none submitted).
+type DocCounts struct {
+	Entries      int `json:"entries"`
+	Undocumented int `json:"undocumented"`
 }
 
 func access(m domain.Member, li domain.LibraryInfo, g *domain.GrantLevel) *string {
@@ -238,7 +248,16 @@ func (c *Catalog) Library(ctx context.Context, m domain.Member, id int64) (Libra
 	if err != nil {
 		return LibraryView{}, err
 	}
-	return c.view(ctx, m, li, g)
+	v, err := c.view(ctx, m, li, g)
+	if err != nil || v.Access == nil {
+		return v, err
+	}
+	missing, total, err := c.St.Undocumented(ctx, li.ID)
+	if err != nil {
+		return v, err
+	}
+	v.Docs = &DocCounts{Entries: total, Undocumented: missing}
+	return v, nil
 }
 
 // Releases are the releases of a library m may read, oldest version first.

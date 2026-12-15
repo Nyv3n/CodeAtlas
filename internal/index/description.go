@@ -6,6 +6,7 @@ import (
 	"html"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // MaxDescription is the longest description that is embedded, in characters: the limit of a submitted description
@@ -99,4 +100,58 @@ func DescriptionText(ctx context.Context, db *sql.DB, id int64) (string, error) 
 		text += "Used for: " + strings.Join(aliases, "; ") + "."
 	}
 	return text, nil
+}
+
+// DocIssue is an entry whose description is missing or too long to embed whole.
+type DocIssue struct {
+	File, Kind, FQN, Signature string
+	Key, ContentHash           string
+	Length                     int  // characters of the doc comment's prose
+	Missing                    bool // no doc comment prose at all; else it is longer than MaxDescription
+}
+
+// reportedWhere are the entries whose documentation is reported: public and protected methods, constructors and
+// types. Fields are left out, and so is private code, which nobody outside the file searches for.
+const reportedWhere = `s.visibility IN ('public','protected') AND s.kind <> 'field'`
+
+// DocIssues lists the entries of a release, in the given files, that have no description or a doc comment whose
+// prose is too long to embed whole. An entry with a submitted description has neither problem.
+func DocIssues(ctx context.Context, db *sql.DB, lib int64, version string, files []string) ([]DocIssue, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	args := []any{lib, version}
+	for _, f := range files {
+		args = append(args, f)
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(files)), ",")
+	//nolint:gosec // G202: placeholders and a fixed condition
+	query := `SELECT sv.file, s.kind, s.fqn, s.signature, s.key, s.content_hash, s.javadoc
+		FROM symbol_versions sv JOIN symbols s ON s.id = sv.symbol_id JOIN versions v ON v.id = sv.version_id
+		WHERE v.lib_id = ? AND v.version = ? AND sv.file IN (` + marks + `) AND ` + reportedWhere + `
+		AND NOT EXISTS (SELECT 1 FROM summaries d WHERE d.lib_id = s.lib_id AND d.key = s.key AND d.content_hash = s.content_hash)
+		ORDER BY sv.file, sv.line_start, s.id`
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []DocIssue
+	for rows.Next() {
+		var d DocIssue
+		var doc string
+		if err := rows.Scan(&d.File, &d.Kind, &d.FQN, &d.Signature, &d.Key, &d.ContentHash, &doc); err != nil {
+			return nil, err
+		}
+		prose := Prose(doc)
+		d.Length = utf8.RuneCountInString(prose)
+		switch {
+		case d.Length == 0:
+			d.Missing = true
+		case d.Length <= MaxDescription:
+			continue
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }

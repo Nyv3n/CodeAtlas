@@ -42,6 +42,7 @@ type RetrievalStore interface {
 	LibraryLanguage(ctx context.Context, id int64) (string, error)
 	GrantOf(ctx context.Context, library, account int64) (*domain.GrantLevel, error)
 	Workspace(ctx context.Context, project, account int64) (int64, error)
+	HookSeen(ctx context.Context, project, account int64) (bool, error)
 	CreateWorkspace(ctx context.Context, tx *sql.Tx, account, project int64, language string, now int64) (int64, error)
 	InTx(ctx context.Context, f func(*sql.Tx) error) error
 	LogRequest(ctx context.Context, r domain.Request) (int64, error)
@@ -461,6 +462,9 @@ func (r *Retrieval) maintainable(ctx context.Context, sc search.Scope, m domain.
 	if err != nil {
 		return e, err
 	}
+	if e.Alias == domain.WorkspaceAlias {
+		return e, nil // the member's own working copy of the project: theirs to describe, as it is theirs to index
+	}
 	ok, err := r.canMaintain(ctx, m, e.LibraryID)
 	if err != nil {
 		return e, err
@@ -593,6 +597,26 @@ type Connection struct {
 	Project, Language, LanguageVersion string
 	Libraries                          []ConnLibrary
 	HasWorkspace                       bool
+	HookSeen                           bool // a file has arrived through the editor hook
+}
+
+// Missing is the setup state: what the project still lacks, each as a question the agent puts to the user. Empty
+// when nothing is missing; the agent then asks nothing.
+func (c Connection) Missing() []string {
+	var out []string
+	if len(c.Libraries) == 0 {
+		out = append(out, "no libraries attached (which should it see?)")
+	}
+	if c.LanguageVersion == "" {
+		out = append(out, "no language version set")
+	}
+	if !c.HasWorkspace {
+		out = append(out, "own code not indexed (index it? if yes, which methods?)")
+	}
+	if !c.HookSeen {
+		out = append(out, "editor hook never used (set it up?)")
+	}
+	return out
 }
 
 // ProjectOf resolves a project slug for a caller; ErrNoScope when the member may not use it, whether it exists or not.
@@ -640,6 +664,9 @@ func (r *Retrieval) Connection(ctx context.Context, c Caller) (Connection, error
 			}
 		}
 		out.Libraries = append(out.Libraries, l)
+	}
+	if out.HookSeen, err = r.St.HookSeen(ctx, c.ProjectID, c.AccountID); err != nil {
+		return Connection{}, err
 	}
 	return out, nil
 }
