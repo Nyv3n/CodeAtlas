@@ -2,9 +2,14 @@ package sqlite
 
 import "context"
 
-// PurgeRequests deletes request history older than before (unix ms).
+// PurgeRequests deletes request history older than before (unix ms), except searches with a known outcome.
 func (st *Store) PurgeRequests(ctx context.Context, before int64) (int64, error) {
-	return st.purge(ctx, `DELETE FROM requests WHERE at < ?`, before)
+	return st.purge(ctx, `DELETE FROM requests WHERE at < ? AND id NOT IN (SELECT request_id FROM search_outcomes)`, before)
+}
+
+// PurgeOutcomes deletes searches with a known outcome, and the outcome with them, older than before (unix ms).
+func (st *Store) PurgeOutcomes(ctx context.Context, before int64) (int64, error) {
+	return st.purge(ctx, `DELETE FROM requests WHERE at < ? AND id IN (SELECT request_id FROM search_outcomes)`, before)
 }
 
 // PurgeCredentials deletes credentials that stopped working (revoked or expired) before the given time (unix ms).

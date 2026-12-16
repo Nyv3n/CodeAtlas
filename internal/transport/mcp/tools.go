@@ -231,6 +231,9 @@ func (s *session) tools() map[string]handler {
 			}
 			return r.AddNote(ctx, c, fqn, text, versions, lib)
 		},
+		"memory_block": func(ctx context.Context, _ *args) (any, error) {
+			return r.MemoryBlock(ctx, c)
+		},
 		"reindex": func(ctx context.Context, a *args) (any, error) {
 			files, deleted := a.list("files", false), a.list("deleted", false)
 			lib, ver := a.str("library", "", false), a.str("version", "", false)

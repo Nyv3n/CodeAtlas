@@ -34,6 +34,36 @@ export interface Project {
   created_at: number;
   /** Only for the owner. */
   members?: Person[];
+  /** Detail only: the rules for an agent's memory file. */
+  memory_block?: { version: number; marker: string; text: string };
+}
+
+/** One strong or related result of a search that ended in new code. */
+export interface Rejected {
+  fqn: string;
+  library?: string;
+  rank: number;
+  match: string;
+  channels?: Record<string, unknown>;
+  ranks?: Record<string, unknown>;
+  read: boolean;
+}
+
+/** GET /projects/{id}/outcomes: the member's own searches with a known outcome. */
+export interface Outcomes {
+  searches: number;
+  used: number;
+  created: number;
+  reuse_rate: number | null;
+  strong_shown: number;
+  strong_used: number;
+  strong_used_share: number | null;
+  used_read_first: number;
+  used_by_channel: Record<string, number>;
+  rejected_read: number;
+  rejected_unread: number;
+  rejections: { at: number; query: string; sketch?: string; created: string; rejected: Rejected[] }[];
+  retention_days: number;
 }
 
 export interface Credential {

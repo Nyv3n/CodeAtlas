@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"codeatlas/internal/domain"
-	"codeatlas/internal/embed"
 	"codeatlas/internal/index"
 	"codeatlas/internal/settings"
 )
@@ -43,14 +42,14 @@ type Fetcher interface {
 
 // Jobs runs indexing jobs.
 type Jobs struct {
-	St     JobStore
-	Index  index.DB
-	Emb    embed.Embedder
-	Limits settings.Limits
-	Dir    string // payload files
-	Fetch  Fetcher
-	Log    *slog.Logger
-	Now    func() time.Time
+	St      JobStore
+	Index   index.DB
+	Vectors index.Vectors
+	Limits  settings.Limits
+	Dir     string // payload files
+	Fetch   Fetcher
+	Log     *slog.Logger
+	Now     func() time.Time
 
 	queue chan int64
 	wg    sync.WaitGroup
@@ -218,7 +217,7 @@ func (j *Jobs) do(ctx context.Context, id int64) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	embedded, err := index.EmbedMissing(ctx, j.Index, j.Emb, lib)
+	embedded, err := index.EmbedMissing(ctx, j.Index, j.Vectors, lib)
 	if err != nil {
 		return nil, err
 	}

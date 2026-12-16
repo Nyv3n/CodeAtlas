@@ -16,14 +16,23 @@ import (
 	"codeatlas/internal/search"
 )
 
-// Linking a member's searches to what came of them (the feedback loop): a search's query becomes an alias of the
-// entry an edit added that answers it ("created"), or of the search result the new code now uses ("used"). An
-// alias joins the entry's keyword text and embedded text, never an answer.
+// Linking a member's searches to what came of them (the feedback loop): when an edit is indexed, a recent search is
+// linked to the entry the edit added that answers it ("created"), or to the search result the new code now uses
+// ("used"). The outcome is recorded with the search. The search's query becomes an alias of the entry, joining its
+// keyword text and embedded description (never an answer), only when the match is firm, because a wrong alias
+// stays in the embedding:
+//   - created is firm when the new entry has the sketch's name, or its name and doc comment hold at least
+//     firmCreated of the query's words;
+//   - used is firm when the result was in the returned list and the agent opened it with get_symbol before the
+//     write, at any rank and with any label.
+//
+// A weaker link counts in the statistics and leaves the entry's description alone.
 const (
-	linkWindow   = 30 * time.Minute // searches older than this are not linked to an edit
+	linkWindow   = 30 * time.Minute // searches older than this are not linked to an edit; reads count within it
 	linkRecent   = 25               // at most this many of the newest searches are considered
 	linkCreated  = 0.5              // share of the query's words an added entry must cover to count as its answer
-	maxReported  = 20               // problems and missing docs reported per file
+	firmCreated  = 0.75             // share of the query's words for that link to be firm
+	maxReported  = 20               // problems and documentation issues reported per file
 	maxAddedShow = 50
 )
 
@@ -92,12 +101,18 @@ func (s recentSearch) alias() string {
 	return cutRunes(strings.TrimSpace(head), 200)
 }
 
-// linkEdit links the member's recent searches in the project to an edit indexed into library lib. aliases maps the
-// member's current scope (alias → library), so a "used" link lands only in a library they can read.
+// linkEdit links the member's recent searches in the project to an edit indexed into library lib, and records each
+// linked search's outcome. aliases maps the member's current scope (alias → library), so a "used" link lands only in
+// a library they can read.
 func (r *Retrieval) linkEdit(ctx context.Context, m domain.Member, project, lib int64, added []index.Added,
 	references []string, aliases map[string]int64) ([]search.Obj, error) {
 	now := r.now()
-	reqs, err := r.St.RecentSearches(ctx, m.ID, project, now.Add(-linkWindow).UnixMilli(), linkRecent)
+	since := now.Add(-linkWindow).UnixMilli()
+	reqs, err := r.St.RecentSearches(ctx, m.ID, project, since, linkRecent)
+	if err != nil {
+		return nil, err
+	}
+	reads, err := r.St.Reads(ctx, m.ID, project, since)
 	if err != nil {
 		return nil, err
 	}
@@ -112,9 +127,9 @@ func (r *Retrieval) linkEdit(ctx context.Context, m domain.Member, project, lib 
 	for _, x := range references {
 		refs[x] = true
 	}
-	link := func(req recentSearch, lib int64, key, fqn, how string, score float64) (bool, error) {
-		return index.AddQueryLink(ctx, r.Index, r.Emb, index.QueryLink{Request: req.id, Library: lib, Key: key, FQN: fqn,
-			Query: req.alias(), How: how, Score: score, Account: &m.ID, At: now})
+	link := func(req recentSearch, lib int64, key, fqn, how string, score float64, firm bool) (bool, error) {
+		return index.AddQueryLink(ctx, r.Index, r.Vectors, index.QueryLink{Request: req.id, Library: lib, Key: key, FQN: fqn,
+			Query: req.alias(), How: how, Firm: firm, Score: score, Account: &m.ID, At: now})
 	}
 	for _, q := range reqs {
 		var args struct {
@@ -125,6 +140,36 @@ func (r *Retrieval) linkEdit(ctx context.Context, m domain.Member, project, lib 
 		_ = json.Unmarshal([]byte(q.Results), &req.results)
 		if req.query == "" && req.code == "" {
 			continue
+		}
+		// what the agent opened after this search and before this write
+		opened := map[string]bool{}
+		for _, rd := range reads {
+			if rd.At >= q.At {
+				opened[rd.FQN] = true
+			}
+		}
+		detail := outcomeDetail{}
+		for i, res := range req.results {
+			fqn, _ := res["fqn"].(string)
+			label, _ := res["match"].(string)
+			if opened[fqn] && !slices.Contains(detail.Reads, fqn) {
+				detail.Reads = append(detail.Reads, fqn)
+			}
+			if label == "strong" {
+				detail.StrongShown = true
+			}
+			if label == "strong" || label == "related" {
+				libName, _ := res["library"].(string)
+				channels, _ := res["channels"].(map[string]any)
+				ranks, _ := res["ranks"].(map[string]any)
+				detail.Rejected = append(detail.Rejected, rejected{FQN: fqn, Library: libName, Rank: i + 1, Match: label,
+					Channels: channels, Ranks: ranks, Read: opened[fqn]})
+			}
+		}
+		save := func(outcome, fqn string, firm bool, d outcomeDetail) {
+			raw, _ := json.Marshal(d)
+			_, _ = r.St.SaveOutcome(ctx, domain.Outcome{RequestID: q.ID, AccountID: m.ID, ProjectID: project, At: now.UnixMilli(),
+				Outcome: outcome, FQN: fqn, Firm: firm, Detail: string(raw)}) // statistics never fail the edit
 		}
 		type scored struct {
 			s float64
@@ -144,28 +189,34 @@ func (r *Retrieval) linkEdit(ctx context.Context, m domain.Member, project, lib 
 			return 0
 		})
 		if len(ss) > 0 && ss[0].s >= linkCreated {
+			firm := ss[0].s >= firmCreated
 			for _, x := range ss {
 				if x.s < ss[0].s {
 					break
 				}
-				ok, err := link(req, lib, x.a.Key, x.a.FQN, "created", x.s)
+				ok, err := link(req, lib, x.a.Key, x.a.FQN, "created", x.s, firm)
 				if err != nil {
 					return nil, err
 				}
 				if ok {
-					links = append(links, search.Obj{"query": req.alias(), "fqn": x.a.FQN, "how": "created", "score": math.Round(x.s*1000) / 1000})
+					links = append(links, search.Obj{"query": req.alias(), "fqn": x.a.FQN, "how": "created",
+						"score": math.Round(x.s*1000) / 1000, "alias": firm})
 				}
 			}
+			d := detail // the search ended in new code: its strong and related results were passed over
+			d.Score = math.Round(ss[0].s*1000) / 1000
+			save("created", ss[0].a.FQN, firm, d)
 			continue
 		}
 		type used struct {
 			rank int
 			res  search.Obj
+			read bool
 		}
 		var us []used
 		for i, res := range req.results {
 			if f, _ := res["fqn"].(string); refs[f] {
-				us = append(us, used{i + 1, res})
+				us = append(us, used{i + 1, res, opened[f]})
 			}
 		}
 		member := func(u used) int {
@@ -175,6 +226,12 @@ func (r *Retrieval) linkEdit(ctx context.Context, m domain.Member, project, lib 
 			return 1
 		}
 		slices.SortStableFunc(us, func(x, y used) int {
+			if x.read != y.read { // a result the agent opened first is the one it decided on
+				if x.read {
+					return -1
+				}
+				return 1
+			}
 			if d := member(x) - member(y); d != 0 {
 				return d
 			}
@@ -193,14 +250,21 @@ func (r *Retrieval) linkEdit(ctx context.Context, m domain.Member, project, lib 
 				return nil, err
 			}
 			for _, key := range keys {
-				ok, err := link(req, target, key, fqn, "used", 1/float64(u.rank))
+				ok, err := link(req, target, key, fqn, "used", 1/float64(u.rank), u.read)
 				if err != nil {
 					return nil, err
 				}
 				if ok {
-					links = append(links, search.Obj{"query": req.alias(), "fqn": fqn, "how": "used", "rank": u.rank})
+					links = append(links, search.Obj{"query": req.alias(), "fqn": fqn, "how": "used", "rank": u.rank, "alias": u.read})
 				}
 			}
+			d := detail
+			d.Rejected = nil // rejections are the results of a search that ended in new code
+			d.Rank, d.Read = u.rank, u.read
+			d.Match, _ = u.res["match"].(string)
+			d.Channels, _ = u.res["channels"].(map[string]any)
+			d.Ranks, _ = u.res["ranks"].(map[string]any)
+			save("used", fqn, u.read, d)
 		}
 	}
 	return links, nil
@@ -208,7 +272,8 @@ func (r *Retrieval) linkEdit(ctx context.Context, m domain.Member, project, lib 
 
 // Reindex indexes files the caller sends: without library into the member's working copy of the project, with
 // library and version into that release (maintain right needed). The answer lists calls that do not exist in the
-// indexed code (problems) and new public methods without a doc comment.
+// indexed code (problems), and the public and protected methods, constructors and types of the sent files that have
+// no doc comment (missing_docs) or one whose descriptive text is too long to embed whole (long_docs).
 func (r *Retrieval) Reindex(ctx context.Context, c Caller, files, deleted []any, library, version, channel string) (any, error) {
 	start := r.now()
 	fail := func(err error) (any, error) {
@@ -340,14 +405,14 @@ func (r *Retrieval) Reindex(ctx context.Context, c Caller, files, deleted []any,
 	if err != nil {
 		return nil, err
 	}
-	if _, err := index.EmbedMissing(ctx, r.Index, r.Emb, lib); err != nil {
+	if _, err := index.EmbedMissing(ctx, r.Index, r.Vectors, lib); err != nil {
 		return nil, err
 	}
 	_, now, err := r.scope(ctx, c) // the scope now includes what was just indexed
 	if err != nil {
 		return nil, err
 	}
-	problems, missing := []search.Obj{}, []search.Obj{}
+	problems, missing, long := []search.Obj{}, []search.Obj{}, []search.Obj{}
 	var references []string
 	paths := make([]string, 0, len(sources))
 	for p := range sources {
@@ -377,25 +442,23 @@ func (r *Retrieval) Reindex(ctx context.Context, c Caller, files, deleted []any,
 				}
 			}
 		}
-		facts, err := ext.Parse([]byte(text), path)
-		if err != nil {
+	}
+	issues, err := index.DocIssues(ctx, r.Index.R, lib, ver, paths)
+	if err != nil {
+		return nil, err
+	}
+	perFile := map[string]int{}
+	for _, d := range issues {
+		if perFile[d.File]++; perFile[d.File] > maxReported {
 			continue
 		}
-		n := 0
-		for i := range facts.Symbols {
-			s := &facts.Symbols[i]
-			if (s.Kind != "method" && s.Kind != "constructor") || s.Visibility() != "public" || strings.TrimSpace(s.Javadoc) != "" {
-				continue
-			}
-			if n++; n > maxReported {
-				break
-			}
-			types := make([]string, len(s.Params))
-			for j, p := range s.Params {
-				types[j] = p.Type
-			}
-			missing = append(missing, search.Obj{"file": path, "method": s.Name + "(" + strings.Join(types, ", ") + ")"})
+		o := search.Obj{"file": d.File, "kind": d.Kind, "entry": d.Signature}
+		if d.Missing {
+			missing = append(missing, o)
+			continue
 		}
+		o["key"], o["content_hash"], o["length"] = d.Key, d.ContentHash, d.Length
+		long = append(long, o)
 	}
 	var links []search.Obj
 	if len(problems) == 0 {
@@ -419,7 +482,7 @@ func (r *Retrieval) Reindex(ctx context.Context, c Caller, files, deleted []any,
 		skipped = []string{}
 	}
 	out := search.Obj{"library": alias, "version": ver, "indexed": len(sources), "removed": len(removed), "skipped": skipped,
-		"added_entries": addedNames, "problems": problems, "missing_docs": missing, "doc_comment": ext.DocComment(),
+		"added_entries": addedNames, "problems": problems, "missing_docs": missing, "long_docs": long, "doc_comment": ext.DocComment(),
 		"doc_example": ext.DocExample(), "language_version": report.LanguageVersion}
 	if len(links) > 0 {
 		out["linked_searches"] = links

@@ -20,6 +20,30 @@ cache and against the file ids Hugging Face lists for the revision.
 
 The service verifies the model's sha256 before loading it and refuses to start on a mismatch.
 
+### 1.1 Code model (approved 2026-12-15, vetted 2026-12-15)
+
+| File | sha256 | Size | Source |
+|---|---|---|---|
+| `onnx/model.onnx` | `947f31df7effaeec4edb57c50e4ed7e0f2034d9336063f92615b92e3e0d24d78` | 596,392,315 bytes | https://huggingface.co/Alibaba-NLP/gte-modernbert-base at revision `e7f32e3c00f91d699e8c43b53106206bcc72bb22` |
+| `tokenizer.json` | `6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30` | 3,583,228 bytes | same revision (git blob `2f4d8583e507b7466d2490e2d6c045647a822698`) |
+
+`gte-modernbert-base` by Alibaba-NLP (Tongyi Lab, Alibaba Group), Apache-2.0; the ONNX file is the publisher's own
+export in the model's repository. 149M parameters, 768 values per vector, [CLS] pooling, no request prefix; reads
+source code of several languages and plain-language requests against it (CoIR average 79.31 on the model card). It
+embeds method bodies, code sketches and requests against bodies; `bge-small-en-v1.5` above stays the model for
+descriptions. Why a second model: an English text model does not place two methods with the same behaviour and
+different code near each other. The image build fetches both files with `ADD --checksum` into `/models/code`; the
+service verifies both sha256 values before loading. Hugging Face publishes no sha256 for `tokenizer.json`: the file
+was fetched on 2026-12-15, its git blob id checked against the revision's file list, and its sha256 recorded then.
+The tokenizer is implemented in Go (`internal/embed/bpe.go`, standard library and `golang.org/x/text`) and matches
+the official tokenizer id for id on 4,726 reference strings (2.3 million tokens).
+
+Also approved, not in the image: `onnx/model_int8.onnx` of the same revision (sha256
+`bae96b276d342bf86eeee07c1bdbc0c75bb82bf4033941aab7fabc1e33ee3b44`, 150,218,016 bytes), measured as an alternative.
+
+Not adopted: `Qwen3-Embedding-0.6B` (Apache-2.0). Qwen publishes no ONNX file; the only export is the third-party
+`onnx-community/Qwen3-Embedding-0.6B-ONNX`, without a licence tag.
+
 ## 2. Not part of the build
 
 - Google's OpenID Connect endpoints (runtime, outbound): https://accounts.google.com/.well-known/openid-configuration
@@ -84,3 +108,15 @@ The image is built for linux/amd64 only. The build-stage images (`golang`, `node
 (`gcr.io/distroless/static-debian13:nonroot`, local-oidc mode only) are pinned by digest in the kit's `MANIFEST.md`.
 
 Rejected: `github.com/shota3506/onnxruntime-purego` (unstable, older runtime).
+
+## 4. Development only (approved 2026-12-15; never in the image, never in the public repository)
+
+| Artefact | Pin | Source | Licence | Why |
+|---|---|---|---|---|
+| `tokenizers` 0.23.3 (`tokenizers-0.23.3-cp310-abi3-win_amd64.whl`) | sha256 `1f0823bb00c5fdc98e487354d54dd55a03848d61a1a0bf29a68c77f24f3b26c3` | https://pypi.org/project/tokenizers/0.23.3/ | Apache-2.0 | The official Hugging Face tokenizer, to record the reference token ids the Go tokenizer must match exactly; installed with `pip --require-hashes --no-deps` into a throwaway environment |
+| `commons-lang3-3.22.0-sources.jar` | sha1 `3cf4ab6da6e2dc2d2fbe48e30b3715460afeba7d` (sha256 `29c4bf0ff125a0d02364527a7f8580137d582fa2e0751395c08e193822057dc6`, computed after the sha1 check) | https://repo1.maven.org/maven2/org/apache/commons/commons-lang3/3.22.0/ | Apache-2.0 | Test library: indexing time, memory, pair check |
+| `guava-33.8.0-jre-sources.jar` | sha256 `4f183ff540044f5ce4f9c1084888510632dfac2953ced0da45760bc74d99f4ca` | https://repo1.maven.org/maven2/com/google/guava/guava/33.8.0-jre/ | Apache-2.0 | Test library: indexing time, memory, pair check |
+| `HikariCP-7.1.0-sources.jar` | sha1 `0d2f154403e7567d3958e1865014944c0b54080a` (sha256 `b4ebc50e39b1f18f7add905232fd55c564539ed7890d8b20318836be339a4897`, computed after the sha1 check) | https://repo1.maven.org/maven2/com/zaxxer/HikariCP/7.1.0/ | Apache-2.0 | Test library with few doc comments |
+
+The test libraries are well known to language and embedding models: results on them are a functional check, not a
+measure of search quality on private code.

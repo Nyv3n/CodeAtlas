@@ -341,7 +341,7 @@ func ftsDoc(ctx context.Context, tx *sql.Tx, lib int64, key, hash, javadoc strin
 	if desc != "" {
 		parts = append(parts, desc)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT query FROM query_links WHERE lib_id = ? AND key = ? AND query <> '' ORDER BY at`, lib, key)
+	rows, err := tx.QueryContext(ctx, `SELECT query FROM query_links WHERE lib_id = ? AND key = ? AND query <> '' AND firm = 1 ORDER BY at`, lib, key)
 	if err != nil {
 		return "", err
 	}

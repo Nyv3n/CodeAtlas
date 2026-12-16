@@ -80,13 +80,24 @@ func run(cmd string, args []string, stdout, stderr io.Writer) int {
 
 func load() (settings.Config, error) { return settings.Load(os.LookupEnv, os.Environ()) }
 
-// embedConfig is the embedder's configuration with the pinned hashes of this architecture.
-func embedConfig(c settings.Config) (embed.Config, error) {
+// openModels loads the text model and the code model with the pinned hashes of this architecture. On an error
+// nothing stays open.
+func openModels(c settings.Config) (text, code *embed.ONNX, err error) {
 	if runtime.GOARCH != "amd64" {
-		return embed.Config{}, fmt.Errorf("no ONNX Runtime library is pinned for %s; run the amd64 image", runtime.GOARCH)
+		return nil, nil, fmt.Errorf("no ONNX Runtime library is pinned for %s; run the amd64 image", runtime.GOARCH)
 	}
-	return embed.Config{ModelDir: c.ModelDir, ModelSHA256: embed.ModelSHA256, Library: c.ORTLibrary,
-		LibrarySHA256: embed.LibrarySHA256AMD64, Threads: c.EmbedThreads}, nil
+	base := embed.Config{Library: c.ORTLibrary, LibrarySHA256: embed.LibrarySHA256AMD64, Threads: c.EmbedThreads}
+	tc, cc := base, base
+	tc.Spec, tc.ModelDir = embed.TextModel, c.ModelDir
+	cc.Spec, cc.ModelDir = embed.CodeModel, c.CodeModelDir
+	if text, err = embed.OpenONNX(tc); err != nil {
+		return nil, nil, err
+	}
+	if code, err = embed.OpenONNX(cc); err != nil {
+		_ = text.Close()
+		return nil, nil, err
+	}
+	return text, code, nil
 }
 
 func checkConfig(w io.Writer) int {
@@ -124,15 +135,11 @@ func checkConfig(w io.Writer) int {
 			if c.ModelDir == "" {
 				return nil
 			}
-			ec, err := embedConfig(c)
+			text, code, err := openModels(c)
 			if err != nil {
 				return err
 			}
-			e, err := embed.OpenONNX(ec)
-			if err != nil {
-				return err
-			}
-			return e.Close()
+			return errors.Join(text.Close(), code.Close())
 		})
 }
 
@@ -196,28 +203,20 @@ func serve(logw io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	model := errors.New("the embedding model is loading")
-	var emb *embed.ONNX
-	if ec, err := embedConfig(c); err != nil {
-		model = err
-	} else if emb, err = embed.OpenONNX(ec); err != nil {
-		model = err
-	} else {
-		model = nil
-		defer func() { _ = emb.Close() }()
+	var embedder, coder embed.Embedder // nil interfaces when the models are unusable
+	text, code, model := openModels(c)
+	if model == nil {
+		embedder, coder = text, code
+		defer func() { _, _ = text.Close(), code.Close() }()
 	}
-	var embedder embed.Embedder
-	if emb != nil {
-		embedder = emb
-	}
-	a, err := app.Build(ctx, c, app.Options{Log: logw, Web: webui.FS(), Embedder: embedder,
+	a, err := app.Build(ctx, c, app.Options{Log: logw, Web: webui.FS(), Embedder: embedder, CodeEmbedder: coder,
 		Ready: []func(context.Context) error{func(context.Context) error { return model }}})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = a.Close() }()
 	if model != nil {
-		a.Log.Error("the embedding model is unusable; the service is not ready", "error", model)
+		a.Log.Error("an embedding model is unusable; the service is not ready", "error", model)
 	}
 	for _, w := range c.Warnings {
 		a.Log.Warn(w)

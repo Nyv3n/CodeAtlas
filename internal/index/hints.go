@@ -3,123 +3,17 @@ package index
 import (
 	"context"
 	"database/sql"
-	"encoding/binary"
 	"errors"
 	"math"
 	"slices"
 	"strings"
 	"time"
-
-	"codeatlas/internal/embed"
 )
-
-// EmbedBatch is how many entries are embedded per write transaction.
-const EmbedBatch = 256
-
-// maxEmbedText bounds the text an entry's vector is made from, in characters.
-const maxEmbedText = 1500
-
-// MissingEmbeddings counts a library's public and protected entries that have no vector yet.
-func MissingEmbeddings(ctx context.Context, db *sql.DB, lib int64) (int, error) {
-	var n int
-	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM symbols WHERE lib_id = ? AND visibility IN ('public','protected')
-		AND id NOT IN (SELECT symbol_id FROM embeddings WHERE lib_id = ?)`, lib, lib).Scan(&n)
-	return n, err
-}
 
 // DB is the index database: write transactions and the read pool (the kit's sqlitex.DB gives both).
 type DB struct {
 	Tx Txer
 	R  *sql.DB
-}
-
-// EmbedMissing embeds the public and protected entries of a library that have no vector yet; unchanged entries keep
-// theirs. The model runs outside the write transaction; vectors are committed in batches, each bumping index_gen.
-func EmbedMissing(ctx context.Context, db DB, emb embed.Embedder, lib int64) (int, error) {
-	if emb == nil {
-		return 0, nil
-	}
-	ids, err := queryIDs(ctx, db.R, `SELECT id FROM symbols WHERE lib_id = ? AND visibility IN ('public','protected')
-		AND id NOT IN (SELECT symbol_id FROM embeddings WHERE lib_id = ?) ORDER BY id`, lib, lib)
-	if err != nil {
-		return 0, err
-	}
-	for i := 0; i < len(ids); i += EmbedBatch {
-		chunk := ids[i:min(i+EmbedBatch, len(ids))]
-		texts := make([]string, len(chunk))
-		for j, id := range chunk {
-			if texts[j], err = EmbedText(ctx, db.R, id); err != nil {
-				return 0, err
-			}
-		}
-		vecs, err := emb.Embed(texts)
-		if err != nil {
-			return 0, err
-		}
-		err = db.Tx.InTx(ctx, func(tx *sql.Tx) error {
-			for j, id := range chunk {
-				// the entry may have been pruned while the model ran
-				if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO embeddings (symbol_id, lib_id, vec)
-					SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM symbols WHERE id = ?)`, id, lib, VectorBytes(vecs[j]), id); err != nil {
-					return err
-				}
-			}
-			_, err := tx.ExecContext(ctx, `UPDATE libraries SET index_gen = index_gen + 1 WHERE id = ?`, lib)
-			return err
-		})
-		if err != nil {
-			return 0, err
-		}
-	}
-	return len(ids), nil
-}
-
-// VectorBytes encodes a vector as stored: little-endian float32 values.
-func VectorBytes(v []float32) []byte {
-	out := make([]byte, 4*len(v))
-	for i, x := range v {
-		binary.LittleEndian.PutUint32(out[4*i:], math.Float32bits(x))
-	}
-	return out
-}
-
-// VectorOf decodes a stored vector into dst (len embed.Dim).
-func VectorOf(b []byte, dst []float32) {
-	for i := range dst {
-		dst[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[4*i:]))
-	}
-}
-
-// EmbedText is what an entry's vector is made from: the queries it answered and its description first, then the facts.
-func EmbedText(ctx context.Context, db *sql.DB, id int64) (string, error) {
-	var searchText, key string
-	var lib int64
-	if err := db.QueryRowContext(ctx, `SELECT search_text, key, lib_id FROM symbols WHERE id = ?`, id).Scan(&searchText, &key, &lib); err != nil {
-		return "", err
-	}
-	desc, err := Summary(ctx, db, id)
-	if err != nil {
-		return "", err
-	}
-	aliases, err := queryAliases(ctx, db, lib, key)
-	if err != nil {
-		return "", err
-	}
-	var head []string
-	if len(aliases) > 0 {
-		head = append(head, "Used for: "+strings.Join(aliases, "; ")+".")
-	}
-	if desc != "" {
-		head = append(head, desc)
-	}
-	text := searchText
-	if h := strings.Join(head, " "); h != "" {
-		text = h + " " + searchText
-	}
-	if r := []rune(text); len(r) > maxEmbedText {
-		text = string(r[:maxEmbedText])
-	}
-	return text, nil
 }
 
 // Summary is the description of an entry ("" when none): written by an agent, a hint, never a fact.
@@ -138,7 +32,7 @@ type querier interface {
 }
 
 func queryAliases(ctx context.Context, db querier, lib int64, key string) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT query FROM query_links WHERE lib_id = ? AND key = ? AND query <> '' ORDER BY at, id`, lib, key)
+	rows, err := db.QueryContext(ctx, `SELECT query FROM query_links WHERE lib_id = ? AND key = ? AND query <> '' AND firm = 1 ORDER BY at, id`, lib, key)
 	if err != nil {
 		return nil, err
 	}
@@ -155,6 +49,8 @@ func queryAliases(ctx context.Context, db querier, lib int64, key string) ([]str
 	}
 	return out, rows.Err()
 }
+
+func errorsIsNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
 
 func queryIDs(ctx context.Context, db querier, q string, args ...any) ([]int64, error) {
 	rows, err := db.QueryContext(ctx, q, args...)
@@ -196,7 +92,8 @@ func docEntries(ctx context.Context, tx *sql.Tx, lib int64, where string, args .
 	return out, rows.Err()
 }
 
-// refreshDocs rebuilds the keyword doc of the matching entries and drops their vectors (embedded again afterwards).
+// refreshDocs rebuilds the keyword doc of the matching entries and drops their description vectors (made again
+// afterwards).
 func refreshDocs(ctx context.Context, tx *sql.Tx, lib int64, where string, args ...any) error {
 	todo, err := docEntries(ctx, tx, lib, where, args...)
 	if err != nil {
@@ -210,7 +107,7 @@ func refreshDocs(ctx context.Context, tx *sql.Tx, lib int64, where string, args 
 		if _, err := tx.ExecContext(ctx, `UPDATE `+ftsName(lib)+` SET doc = ? WHERE rowid = ?`, doc, e.id); err != nil { //nolint:gosec // G202: integer table name
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM embeddings WHERE symbol_id = ?`, e.id); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM vectors WHERE symbol_id = ? AND channel = ?`, e.id, ChannelDescription); err != nil {
 			return err
 		}
 	}
@@ -223,7 +120,7 @@ type Description struct{ Key, ContentHash, Text string }
 
 // SetSummaries stores descriptions; only entries that exist in the library with that content are accepted. A
 // description joins the keyword index and the embedded text of its entries. It answers how many were stored.
-func SetSummaries(ctx context.Context, db DB, emb embed.Embedder, lib int64, items []Description, origin *int64, model string, now time.Time) (int, error) {
+func SetSummaries(ctx context.Context, db DB, vs Vectors, lib int64, items []Description, origin *int64, model string, now time.Time) (int, error) {
 	n := 0
 	err := db.Tx.InTx(ctx, func(tx *sql.Tx) error {
 		for _, it := range items {
@@ -249,7 +146,7 @@ func SetSummaries(ctx context.Context, db DB, emb embed.Embedder, lib int64, ite
 	if err != nil {
 		return 0, err
 	}
-	_, err = EmbedMissing(ctx, db, emb, lib)
+	_, err = EmbedMissing(ctx, db, vs, lib)
 	return n, err
 }
 
@@ -259,17 +156,19 @@ type QueryLink struct {
 	Library         int64
 	Key, FQN, Query string
 	How             string // created or used
+	Firm            bool   // the match is firm: the query becomes an alias of the entry; else it only counts
 	Score           float64
 	Account         *int64
 	At              time.Time
 }
 
-// AddQueryLink stores a link and refreshes the entry's keyword doc and vector; it answers whether the link is new.
-func AddQueryLink(ctx context.Context, db DB, emb embed.Embedder, l QueryLink) (bool, error) {
+// AddQueryLink stores a link; a firm one also refreshes the entry's keyword doc and vector, because its query
+// becomes an alias. It answers whether the link is new.
+func AddQueryLink(ctx context.Context, db DB, vs Vectors, l QueryLink) (bool, error) {
 	added := false
 	err := db.Tx.InTx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO query_links (request_id, lib_id, key, fqn, query, how, score, at, account_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, l.Request, l.Library, l.Key, l.FQN, l.Query, l.How, math.Round(l.Score*1000)/1000, l.At.UnixMilli(), l.Account)
+		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO query_links (request_id, lib_id, key, fqn, query, how, score, at, account_id, firm)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, l.Request, l.Library, l.Key, l.FQN, l.Query, l.How, math.Round(l.Score*1000)/1000, l.At.UnixMilli(), l.Account, l.Firm)
 		if err != nil {
 			return err
 		}
@@ -278,12 +177,18 @@ func AddQueryLink(ctx context.Context, db DB, emb embed.Embedder, l QueryLink) (
 			return err
 		}
 		added = true
+		if !l.Firm {
+			return nil
+		}
 		return refreshDocs(ctx, tx, l.Library, `s.key = ?`, l.Key)
 	})
 	if err != nil || !added {
 		return false, err
 	}
-	_, err = EmbedMissing(ctx, db, emb, l.Library)
+	if !l.Firm {
+		return true, nil
+	}
+	_, err = EmbedMissing(ctx, db, vs, l.Library)
 	return true, err
 }
 

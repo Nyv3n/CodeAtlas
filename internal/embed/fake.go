@@ -7,20 +7,43 @@ import (
 	"strings"
 )
 
-// Dim is the vector length of the embedding model.
+// Dim is the vector length of the text model (bge-small-en-v1.5) and of the Fake.
 const Dim = 384
 
-// Embedder turns texts into L2-normalised vectors of Dim values.
+// Embedder turns texts into L2-normalised vectors of Dim() values. Vectors of different models are never compared:
+// every stored vector records Model().
 type Embedder interface {
-	// Embed returns one vector per text, in order.
+	// Model names the model; it is stored with every vector made by it.
+	Model() string
+	// Dim is the length of its vectors.
+	Dim() int
+	// Embed returns one vector per indexed text, in order.
 	Embed(texts []string) ([][]float32, error)
-	// Query embeds a single search text.
+	// Query embeds a single request text, with the model's search prefix where it has one.
 	Query(text string) ([]float32, error)
 }
 
+// Cutter is an embedder that can read less of a request text than its input length.
+type Cutter interface {
+	// QueryCut is Query with the text cut at maxTokens, markers included.
+	QueryCut(text string, maxTokens int) ([]float32, error)
+}
+
 // Fake is the deterministic stand-in for tests and demo data: a normalised bag of hashed words, so texts that
-// share words are close. It equals the Python-era FakeEmbedder value for value.
-type Fake struct{}
+// share words are close. It equals the Python-era FakeEmbedder value for value. Name tells two fakes apart, as two
+// models are ("" is "fake").
+type Fake struct{ Name string }
+
+// Model implements Embedder.
+func (f Fake) Model() string {
+	if f.Name != "" {
+		return f.Name
+	}
+	return "fake"
+}
+
+// Dim implements Embedder.
+func (Fake) Dim() int { return Dim }
 
 // Embed implements Embedder.
 func (Fake) Embed(texts []string) ([][]float32, error) {

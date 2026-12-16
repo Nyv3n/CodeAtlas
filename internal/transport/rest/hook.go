@@ -122,7 +122,9 @@ func tooLarge() error {
 // decodeText reads bytes as UTF-8, invalid bytes replaced.
 func decodeText(b []byte) string { return strings.ToValidUTF8(string(b), "�") }
 
-// hookOutput turns what reindex found into Claude Code PostToolUse hook output.
+// hookOutput turns what reindex found into Claude Code PostToolUse hook output. One answer carries everything:
+// calls that do not exist block the agent; entries without a doc comment, or with one too long to embed whole, are
+// listed in the same answer (as added context when nothing blocks).
 func hookOutput(event []byte, out map[string]any) map[string]any {
 	if out["error"] != nil {
 		return map[string]any{"systemMessage": fmt.Sprintf("CodeAtlas: %v", out["error"])}
@@ -130,8 +132,10 @@ func hookOutput(event []byte, out map[string]any) map[string]any {
 	var ev service.HookEvent
 	_ = jsonUnmarshal(event, &ev)
 	name := path.Base(strings.ReplaceAll(ev.ToolInput.FilePath, `\`, "/"))
-	if problems := objs(out["problems"]); len(problems) > 0 {
-		lines := []string{fmt.Sprintf("CodeAtlas found %d problem(s) in %s:", len(problems), name)}
+	var lines []string
+	problems := objs(out["problems"])
+	if len(problems) > 0 {
+		lines = append(lines, fmt.Sprintf("CodeAtlas found %d problem(s) in %s:", len(problems), name))
 		for _, p := range problems[:min(maxHookLines, len(problems))] {
 			line := fmt.Sprintf("- line %v: %v", p["line"], p["problem"])
 			for _, k := range []string{"did_you_mean", "suggest", "exists_in_other_versions"} {
@@ -142,20 +146,29 @@ func hookOutput(event []byte, out map[string]any) map[string]any {
 			}
 			lines = append(lines, line)
 		}
-		lines = append(lines, "These calls do not exist in the indexed code. Look the API up (search / get_type) and fix them.")
-		return map[string]any{"decision": "block", "reason": strings.Join(lines, "\n")}
 	}
+	doc := fmt.Sprint(out["doc_comment"])
 	if missing := objs(out["missing_docs"]); len(missing) > 0 {
-		names := make([]string, 0, 8)
-		for _, m := range missing[:min(8, len(missing))] {
-			names = append(names, fmt.Sprint(m["method"]))
+		lines = append(lines, fmt.Sprintf("CodeAtlas: no %[3]s on %[1]d method(s) or type(s) in %[2]s (a %[3]s looks like %[4]v):", len(missing), name, doc, out["doc_example"]))
+		for _, m := range missing[:min(maxHookLines, len(missing))] {
+			lines = append(lines, fmt.Sprintf("- %v", m["entry"]))
 		}
-		doc, example := fmt.Sprint(out["doc_comment"]), fmt.Sprint(out["doc_example"])
-		return map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PostToolUse", "additionalContext": fmt.Sprintf(
-			"CodeAtlas: %d public method(s) in %s have no %s: %s. Add a one-line %s (what it does, plus a short example call, e.g. %s) so later searches find and reuse them.",
-			len(missing), name, doc, strings.Join(names, ", "), doc, example)}}
 	}
-	return map[string]any{}
+	if long := objs(out["long_docs"]); len(long) > 0 {
+		lines = append(lines, fmt.Sprintf("CodeAtlas: %d %s(s) in %s are too long to be searchable whole:", len(long), doc, name))
+		for _, m := range long[:min(maxHookLines, len(long))] {
+			lines = append(lines, fmt.Sprintf("- %v (%v characters; key %v, content_hash %v)", m["entry"], m["length"], m["key"], m["content_hash"]))
+		}
+	}
+	if len(lines) == 0 {
+		return map[string]any{}
+	}
+	lines = append(lines, service.ReindexSteps(out)...)
+	text := strings.Join(lines, "\n")
+	if len(problems) > 0 {
+		return map[string]any{"decision": "block", "reason": text}
+	}
+	return map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PostToolUse", "additionalContext": text}}
 }
 
 func objs(v any) []map[string]any {

@@ -118,6 +118,25 @@ type Request struct {
 	Error          *string
 }
 
+// Read is one entry a member opened with get_symbol.
+type Read struct {
+	At  int64
+	FQN string
+}
+
+// Outcome is what came of a search: a new entry answers it (created) or new code calls one of its results (used).
+type Outcome struct {
+	RequestID, AccountID, ProjectID int64
+	At                              int64  // when the outcome became known
+	Outcome                         string // created or used
+	FQN                             string // the created or used entry
+	Firm                            bool   // the query became an alias of the entry
+	Detail                          string // JSON, see the search_outcomes table
+	// read with the outcome: the search it belongs to
+	SearchedAt           int64
+	Query, Args, Verdict string
+}
+
 // Note is a hint a member attached to an entry name: stored apart from extracted facts, under its author.
 type Note struct {
 	ID              int64

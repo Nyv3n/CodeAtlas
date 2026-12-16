@@ -11,20 +11,22 @@
   ComposeFile      = 'deploy/compose.yaml'
   # cgo: the embedder loads ONNX Runtime, so the image runs on distroless cc (glibc).
   Dockerfile       = 'Dockerfile.cgo.tmpl'
-  MemLimit         = '2g'
+  MemLimit         = '4g'
   GoMemLimit       = '1600MiB'
   # Build-stage lines: ONNX Runtime and the model, fetched by pinned checksum. Keep tasks.config.sh in step.
   ExtraCopy        = @'
-# ONNX Runtime and the embedding model (requirements/MANIFEST.md): fetched by ADD with the pinned checksum (D-041),
+# ONNX Runtime, the text model and the code model (requirements/MANIFEST.md): fetched by ADD with the pinned checksum (D-041),
 # which stops the build on a mismatch; the library's own hash is checked again after unpacking.
 ADD --checksum=sha256:c849e36a1ef3e22d4ff217b9d1ce4a3cf5b9467b975610913ae959ad5b16bdc9 https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-linux-x64-1.31.1.tgz /tmp/ort.tgz
 ADD --checksum=sha256:51f1bd0addd6e859e42c2c8021a5e5461385bb676a649f4b269aa445449f2431 https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/model_optimized.onnx /out/models/model_optimized.onnx
 ADD --checksum=sha256:d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66 https://huggingface.co/Qdrant/bge-small-en-v1.5-onnx-Q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer.json /out/models/tokenizer.json
+ADD --checksum=sha256:947f31df7effaeec4edb57c50e4ed7e0f2034d9336063f92615b92e3e0d24d78 https://huggingface.co/Alibaba-NLP/gte-modernbert-base/resolve/e7f32e3c00f91d699e8c43b53106206bcc72bb22/onnx/model.onnx /out/models/code/model.onnx
+ADD --checksum=sha256:6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30 https://huggingface.co/Alibaba-NLP/gte-modernbert-base/resolve/e7f32e3c00f91d699e8c43b53106206bcc72bb22/tokenizer.json /out/models/code/tokenizer.json
 RUN --network=none mkdir -p /out/ort && tar -xzf /tmp/ort.tgz -C /out/ort --strip-components=1 \
  && echo 'a96f132e5eb5ca04e23a7d2fc1078fb95aa591e8d71d0f237702ece3a1e0f4ea  /out/ort/lib/libonnxruntime.so.1.31.1' | sha256sum -c - \
- && chmod 0755 /out/models && chmod 0644 /out/models/* /out/ort/lib/libonnxruntime.so.1.31.1
+ && chmod 0755 /out/models /out/models/code && chmod 0644 /out/models/*.* /out/models/code/* /out/ort/lib/libonnxruntime.so.1.31.1
 '@
-  # The embedder's defaults: ATLAS_ORT_LIBRARY=/usr/lib/codeatlas/libonnxruntime.so, ATLAS_MODEL_DIR=/models.
+  # The embedder's defaults: ATLAS_ORT_LIBRARY=/usr/lib/codeatlas/libonnxruntime.so, ATLAS_MODEL_DIR=/models, ATLAS_CODE_MODEL_DIR=/models/code.
   ExtraRuntimeCopy = @'
 COPY --from=server /out/ort/lib/libonnxruntime.so.1.31.1 /usr/lib/codeatlas/libonnxruntime.so
 COPY --from=server /out/models /models

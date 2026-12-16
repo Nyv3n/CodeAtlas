@@ -16,15 +16,18 @@ const (
 // HousekeepingStore deletes data past its retention.
 type HousekeepingStore interface {
 	PurgeRequests(ctx context.Context, before int64) (int64, error)
+	PurgeOutcomes(ctx context.Context, before int64) (int64, error)
 	PurgeCredentials(ctx context.Context, before int64) (int64, error)
 	PurgeJobs(ctx context.Context, before int64) (int64, error)
 }
 
-// Housekeeping deletes what is past its retention: request history, dead credentials, finished jobs, and through the
+// Housekeeping deletes what is past its retention: request history (searches with a known outcome later than the
+// rest), dead credentials, finished jobs, and through the
 // kit's sweeps audit entries, expired sessions, sign-in codes and device requests.
 type Housekeeping struct {
 	St          HousekeepingStore
 	RequestDays int
+	OutcomeDays int                           // searches with a known outcome; 0: as RequestDays
 	Kit         []func(context.Context) error // the kit's sweeps
 	Log         *slog.Logger
 	Now         func() time.Time
@@ -44,6 +47,7 @@ func (h *Housekeeping) Run(ctx context.Context) error {
 		at   int64
 	}{
 		{"request history", h.St.PurgeRequests, before(h.RequestDays)},
+		{"searches with a known outcome", h.St.PurgeOutcomes, before(max(h.OutcomeDays, h.RequestDays))},
 		{"dead credentials", h.St.PurgeCredentials, before(DeadCredentialDays)},
 		{"finished jobs", h.St.PurgeJobs, before(FinishedJobDays)},
 	} {

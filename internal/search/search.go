@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -13,14 +14,15 @@ import (
 	"sync"
 	"unicode"
 
+	"codeatlas/internal/domain"
 	"codeatlas/internal/index"
 )
 
-// RankerWeights weight the rankers in the fusion: the embedding ranker (of the sketch, else of the query) counts 3x a plain ranker; a code sketch
-// carries the intent and a concrete shape, and with descriptions a plain query's embedding is as reliable. Tuned in
-// the proof of concept on 16 hand-written cases (sketch MRR 0.66 → 0.83; semantic x3 with descriptions: query MRR
-// 0.80 → 0.86).
-var RankerWeights = map[string]float64{"sketch": 3, "semantic": 3}
+// RankerWeights are how often a channel's ranks count in the fusion; a channel not named counts once. The vector
+// channels count three times: a description or a code sketch carries the intent, a keyword or a type shape only
+// agrees with it. The values are the ones tuned in the proof of concept on 16 hand-written cases (sketch MRR
+// 0.66 → 0.83, query MRR 0.80 → 0.86); they are kept until measurements on private code show a clear difference.
+var RankerWeights = map[string]float64{"code": 3, "description": 3}
 
 // SignatureScanMax is the number of in-scope entries up to which the signature ranker scores every callable; above
 // it, only the other rankers' candidates (D-033). A variable so tests can lower it.
@@ -30,10 +32,41 @@ var SignatureScanMax = 50_000
 // wholly deprecated subsystem is still the answer when nothing replaces it.
 const DeprecatedFactor = 0.9
 
-// MatchThresholds turn the cosine of the best result into a label, per mode: a sketch embeds closer to code than a
-// bare query, and types embed further from a request than members. Calibrated in the proof of concept.
-var MatchThresholds = map[string]struct{ Strong, Related float64 }{
-	"sketch": {0.78, 0.70}, "query": {0.75, 0.70}, "type": {0.75, 0.64},
+// Thresholds turn a cosine into a label. Each vector channel carries its own, because the models differ and so does
+// what is compared: a sketch lies closer to a method body than a sentence does.
+type Thresholds struct{ Strong, Related float64 }
+
+// Label is how close an entry is to the request in one channel: strong, related or weak ("probably not what you are
+// looking for").
+func (t Thresholds) Label(similarity float64) string {
+	switch {
+	case similarity >= t.Strong:
+		return "strong"
+	case similarity >= t.Related:
+		return "related"
+	}
+	return "weak"
+}
+
+// ChannelThresholds are the thresholds of the vector channels, for members and, where types have a vector, for
+// types. Measured on the demo library, Commons Lang and Guava (operations section 11): for requests whose answer is
+// known, the cosine of the answer; for the same requests against a library about something else, the best cosine
+// there. Related sits near the 90th percentile of "no answer", so the nothing-similar note is rarely withheld and an
+// existing method is rarely called weak; strong sits at its 95th to 99th, where about half of the true answers
+// lie. The code model's cosines are lower than the text model's. Provisional: public libraries are too well known
+// to settle them, searches with a known outcome on private code will.
+var ChannelThresholds = map[string]struct{ Member, Type Thresholds }{
+	"description": {Member: Thresholds{0.75, 0.70}, Type: Thresholds{0.75, 0.64}},
+	"code":        {Member: Thresholds{0.65, 0.61}},
+	"query_code":  {Member: Thresholds{0.68, 0.60}},
+}
+
+func thresholdsOf(channel, entryKind string) Thresholds {
+	t := ChannelThresholds[channel]
+	if isType(entryKind) && t.Type != (Thresholds{}) {
+		return t.Type
+	}
+	return t.Member
 }
 
 // LabelOrder orders the match labels, weakest first.
@@ -237,6 +270,46 @@ var (
 		"get": true, "set": true}
 )
 
+// MaxCodeWords bounds the words the keyword channel takes from a code sketch.
+const MaxCodeWords = 40
+
+var (
+	codeIdent = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
+	codeStop  = map[string]bool{}
+)
+
+func init() {
+	// keywords and literals of Java and C#, and the types every signature names
+	for _, w := range strings.Fields(`abstract as assert async await base bool boolean break byte case catch char checked
+		class const continue decimal default delegate do double else enum event explicit extends extern false final
+		finally fixed float for foreach goto if implements implicit import in instanceof int interface internal is lock
+		long namespace native new null object operator out override package params private protected public readonly
+		record ref return sbyte sealed short sizeof stackalloc static strictfp string struct super switch synchronized
+		this throw throws transient true try typeof uint ulong unchecked unsafe ushort using var virtual void volatile
+		while yield integer`) {
+		codeStop[w] = true
+	}
+}
+
+// CodeWords are the words of the identifiers in a code sketch, lower-case and split at identifier boundaries,
+// without language keywords, in order of first appearance, at most MaxCodeWords.
+func CodeWords(code string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, id := range codeIdent.FindAllString(code, -1) {
+		for _, w := range strings.Fields(index.SplitIdent(id)) {
+			if len(w) < 2 || codeStop[w] || seen[w] {
+				continue
+			}
+			seen[w] = true
+			if out = append(out, w); len(out) == MaxCodeWords {
+				return out
+			}
+		}
+	}
+	return out
+}
+
 // FTSQuery turns a request into an FTS5 query: its words, split at identifier boundaries, OR-ed.
 func FTSQuery(text string) string {
 	var words []string
@@ -281,6 +354,7 @@ type Result struct {
 	Results []Obj
 	Info    Obj
 	Explain []Obj
+	Ranks   []Obj // per result, its rank in every channel that ranked it: for the log, not for the answer
 }
 
 // BestMatch is the best label of the returned results ("" without similarity).
@@ -299,16 +373,24 @@ func (e *Engine) Search(ctx context.Context, sc Scope, q Query) (Result, error) 
 }
 
 type searchRun struct {
-	e        *Engine
-	rq       *request
-	rowSQL   string
-	args     []any
-	allowed  map[int64]*Entry
-	seen     map[int64]bool
-	simQ     []float32 // the first vector query: shown similarities are to it
-	pool     []int64
-	releases []struct{ id, lib int64 }
-	libIDs   []int64
+	e         *Engine
+	rq        *request
+	rowSQL    string
+	cond      string // the request's conditions on symbols s and symbol_versions sv
+	args      []any
+	info      Obj
+	allowed   map[int64]*Entry
+	seen      map[int64]bool
+	channel   Channel // the channel that is ranking
+	ahead     map[queryKey]*queryVec
+	kwAhead   map[string]*keywordHits
+	gens      map[int64]int64 // index generation per library, as read with the releases
+	asks      []vecAsk        // the vector queries so far: labels come from the cosines to them
+	pool      []int64
+	ranked    int // channels that have ranked so far
+	sigScores map[int64]float64
+	releases  []struct{ id, lib int64 }
+	libIDs    []int64
 }
 
 func (r *searchRun) admit(ctx context.Context, ids []int64) error {
@@ -339,14 +421,51 @@ const (
 	ExactHead        = 128
 )
 
-func (r *searchRun) byVector(ctx context.Context, text string) ([]int64, error) {
+// queryVec is a request text's vector, being made or made.
+type queryVec struct {
+	done chan struct{}
+	vec  []float32
+	err  error
+}
+
+type queryKey struct {
+	model, text string
+	cut         int
+}
+
+// embedAhead starts embedding a request text for a vector kind. The search starts all of its texts before it ranks,
+// so they are embedded side by side, and by one run of a model where two channels share it.
+func (r *searchRun) embedAhead(kind index.VectorKind, text string, cut int) {
+	k := queryKey{kind.Model(), text, cut}
+	if r.ahead == nil {
+		r.ahead = map[queryKey]*queryVec{}
+	}
+	if r.ahead[k] != nil {
+		return
+	}
+	q := &queryVec{done: make(chan struct{})}
+	r.ahead[k] = q
+	go func() {
+		defer close(q.done)
+		q.vec, q.err = r.e.requestVector(kind, text, cut)
+	}()
+}
+
+func (r *searchRun) queryVector(kind index.VectorKind, text string, cut int) ([]float32, error) {
+	r.embedAhead(kind, text, cut)
+	q := r.ahead[queryKey{kind.Model(), text, cut}]
+	<-q.done
+	return q.vec, q.err
+}
+
+func (r *searchRun) byVector(ctx context.Context, kind index.VectorKind, text string, cut int) ([]int64, error) {
 	type libScan struct {
 		m  *matrix
 		in []bool
 	}
 	var scans []libScan
 	for _, lib := range r.libIDs {
-		m, err := r.e.vectors(ctx, lib)
+		m, err := r.e.vectors(ctx, lib, kind, r.gens[lib])
 		if err != nil {
 			return nil, err
 		}
@@ -358,7 +477,7 @@ func (r *searchRun) byVector(ctx context.Context, text string) ([]int64, error) 
 			if rel.lib != lib {
 				continue
 			}
-			k, err := r.e.releaseMask(ctx, m, rel.id)
+			k, err := r.e.releaseMask(ctx, m, kind.Channel, rel.id)
 			if err != nil {
 				return nil, err
 			}
@@ -371,26 +490,34 @@ func (r *searchRun) byVector(ctx context.Context, text string) ([]int64, error) 
 	if len(scans) == 0 {
 		return nil, nil
 	}
-	qv, err := r.e.Emb.Query(text)
+	qv, err := r.queryVector(kind, text, cut)
 	if err != nil {
 		return nil, err
 	}
-	if r.simQ == nil {
-		r.simQ = qv
-	}
+	r.asks = append(r.asks, vecAsk{r.channel, kind, qv})
 	type cand struct {
 		id    int64
 		pos   int // position over all scanned rows: the tie-break of a stable sort
 		score float32
 	}
-	var all []cand
+	// the libraries are scanned side by side; a library's rows keep their place in the order of all rows
+	perLib := make([][]cand, len(scans))
+	offs := make([]int, len(scans))
 	off := 0
-	for _, s := range scans {
-		for _, h := range s.m.scored(qv, s.in, VectorCandidates) {
-			all = append(all, cand{s.m.ids[h.row], off + h.row, h.score})
-		}
+	for i, s := range scans {
+		offs[i] = off
 		off += len(s.m.ids)
 	}
+	var wg sync.WaitGroup
+	for i, s := range scans {
+		wg.Go(func() {
+			for _, h := range s.m.scored(qv, s.in, VectorCandidates) {
+				perLib[i] = append(perLib[i], cand{s.m.ids[h.row], offs[i] + h.row, h.score})
+			}
+		})
+	}
+	wg.Wait()
+	all := slices.Concat(perLib...)
 	if len(all) == 0 {
 		return nil, nil
 	}
@@ -405,7 +532,7 @@ func (r *searchRun) byVector(ctx context.Context, text string) ([]int64, error) 
 	for i := range head {
 		head[i] = all[i].id
 	}
-	exact, err := r.e.exactCosines(ctx, head, qv)
+	exact, err := r.e.exactCosines(ctx, kind, head, qv)
 	if err != nil {
 		return nil, err
 	}
@@ -438,7 +565,48 @@ const keywordSQL = `SELECT h.id, h.b FROM (SELECT rowid AS id, bm25(%s, 4.0, 1.0
 	`ORDER BY b LIMIT 400) h CROSS JOIN symbols s ON s.id = h.id CROSS JOIN symbol_versions sv ON sv.symbol_id = h.id ` +
 	`WHERE %s ORDER BY h.b, h.id LIMIT 100`
 
-func (r *searchRun) byKeyword(ctx context.Context, where string, fq string) ([]int64, error) {
+func (r *searchRun) byKeyword(ctx context.Context, kq keywordQuery) ([]int64, error) {
+	r.keywordAhead(ctx, kq)
+	k := r.kwAhead[kq.fts]
+	<-k.done
+	if k.err != nil {
+		return nil, k.err
+	}
+	if len(k.common) > 0 { // sketch identifiers left out of at least one library's query as too common to tell
+		r.info["fts_common"] = k.common
+	}
+	r.pool = append(r.pool, k.ids...)
+	return k.ids, nil
+}
+
+// keywordHits is a keyword query being answered or answered.
+type keywordHits struct {
+	done   chan struct{}
+	ids    []int64
+	common []string
+	err    error
+}
+
+// keywordAhead starts the keyword query. The search starts it before it ranks, so the keyword index is read while
+// the vector channels scan: it reads only the request's fixed conditions.
+func (r *searchRun) keywordAhead(ctx context.Context, kq keywordQuery) {
+	fq := kq.fts
+	if r.kwAhead == nil {
+		r.kwAhead = map[string]*keywordHits{}
+	}
+	if r.kwAhead[fq] != nil {
+		return
+	}
+	k := &keywordHits{done: make(chan struct{})}
+	r.kwAhead[fq] = k
+	libs, cond, args, gens := slices.Clone(r.libIDs), r.cond, slices.Clone(r.args), maps.Clone(r.gens)
+	go func() {
+		defer close(k.done)
+		k.ids, k.common, k.err = r.e.keywordHits(ctx, libs, gens, cond, args, kq)
+	}()
+}
+
+func (e *Engine) keywordHits(ctx context.Context, libIDs []int64, gens map[int64]int64, where string, args []any, kq keywordQuery) ([]int64, []string, error) {
 	// One query per library, run in parallel on the read pool: each takes its library's best 400 FTS hits, keeps those
 	// that pass the request's conditions and returns its first 100 by (bm25, id). Merging those by the same order
 	// gives exactly the first 100 of the single UNION ALL query this replaced.
@@ -446,16 +614,31 @@ func (r *searchRun) byKeyword(ctx context.Context, where string, fq string) ([]i
 		id int64
 		b  float64
 	}
-	parts := make([][]hit, len(r.libIDs))
-	errs := make([]error, len(r.libIDs))
+	parts := make([][]hit, len(libIDs))
+	common := make([][]string, len(libIDs))
+	errs := make([]error, len(libIDs))
 	var wg sync.WaitGroup
-	for i, lib := range r.libIDs {
+	for i, lib := range libIDs {
 		wg.Go(func() {
+			// the sketch's identifiers that are common in this library are left out of its query; the query's own
+			// words always stay
+			fq := kq.fts
+			kept, left, err := e.telling(ctx, lib, gens[lib], kq.sketch)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			if len(left) > 0 {
+				common[i] = left
+				if fq = FTSQuery(kq.query + " " + strings.Join(kept, " ")); fq == "" {
+					return
+				}
+			}
 			t := fmt.Sprintf("fts_%d", lib)
 			// CROSS JOIN fixes the join order: start from the few hundred hits, never from the releases' entries
 			// integer table names and the request's fixed conditions; values are bound
 			q := fmt.Sprintf(keywordSQL, t, t, t, where) //nolint:gosec // G201: see above
-			rows, err := r.e.DB.QueryContext(ctx, q, append([]any{fq}, r.args...)...)
+			rows, err := e.DB.QueryContext(ctx, q, append([]any{fq}, args...)...)
 			if err != nil {
 				errs[i] = err
 				return
@@ -474,8 +657,11 @@ func (r *searchRun) byKeyword(ctx context.Context, where string, fq string) ([]i
 	}
 	wg.Wait()
 	if err := errors.Join(errs...); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	left := slices.Concat(common...)
+	slices.Sort(left)
+	left = slices.Compact(left)
 	all := slices.Concat(parts...)
 	slices.SortFunc(all, func(x, y hit) int {
 		if c := cmp.Compare(x.b, y.b); c != 0 {
@@ -487,13 +673,12 @@ func (r *searchRun) byKeyword(ctx context.Context, where string, fq string) ([]i
 	for _, h := range all[:min(100, len(all))] {
 		out = append(out, h.id)
 	}
-	r.pool = append(r.pool, out...)
-	return out, nil
+	return out, left, nil
 }
 
 // loadReleases reads the request's releases and answers their languages.
 func (r *searchRun) loadReleases(ctx context.Context) (map[string]bool, error) {
-	q := `SELECT v.id, v.lib_id, l.language FROM versions v JOIN libraries l ON l.id = v.lib_id WHERE v.id IN ` + idList(r.rq.ids) //nolint:gosec // G202: integer id list
+	q := `SELECT v.id, v.lib_id, l.language, l.index_gen FROM versions v JOIN libraries l ON l.id = v.lib_id WHERE v.id IN ` + idList(r.rq.ids) //nolint:gosec // G202: integer id list
 	rows, err := r.e.DB.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err
@@ -503,9 +688,11 @@ func (r *searchRun) loadReleases(ctx context.Context) (map[string]bool, error) {
 	for rows.Next() {
 		var rel struct{ id, lib int64 }
 		var lang string
-		if err := rows.Scan(&rel.id, &rel.lib, &lang); err != nil {
+		var gen int64
+		if err := rows.Scan(&rel.id, &rel.lib, &lang, &gen); err != nil {
 			return nil, err
 		}
+		r.gens[rel.lib] = gen // read once: every channel of the search sees the same state of a library
 		r.releases = append(r.releases, rel)
 		langs[lang] = true
 		if !slices.Contains(r.libIDs, rel.lib) {
@@ -524,7 +711,14 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 	where := []string{"sv.version_id IN " + idList(rq.ids)}
 	var args []any
 	if !q.IncludePrivate {
-		where = append(where, "s.visibility IN ('public','protected')")
+		// a project's own working copy is searched whole: a private helper there is found before it is written again
+		var own []int64
+		for _, en := range rq.all {
+			if en.Alias == domain.WorkspaceAlias {
+				own = append(own, en.LibraryID)
+			}
+		}
+		where = append(where, "(s.visibility IN ('public','protected') OR s.lib_id IN "+idList(own)+")")
 	}
 	if q.Kind != "" {
 		var kinds []string
@@ -550,7 +744,8 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 		args = append(args, q.Package+"%")
 	}
 	cond := strings.Join(where, " AND ")
-	r := &searchRun{e: e, rq: rq, args: args, allowed: map[int64]*Entry{}, seen: map[int64]bool{},
+	r := &searchRun{e: e, rq: rq, cond: cond, args: args, info: info, allowed: map[int64]*Entry{}, seen: map[int64]bool{}, gens: map[int64]int64{},
+		sigScores: map[int64]float64{},
 		rowSQL: `SELECT s.id, s.lib_id, s.key, s.content_hash, s.kind, s.package, s.owner, s.name, s.fqn, s.signature,
 			s.modifiers, s.visibility, s.is_static, s.return_type, s.params, s.throws, s.extends, s.javadoc, s.source,
 			s.annotations, s.deprecated, sv.file, sv.line_start, sv.line_end, sv.usage_count, sv.version_id,
@@ -574,112 +769,51 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 
 	var rankings [][]int64
 	var names []string
-	sketch := ParseSketch(q.Code, language)
-	if sketch != nil {
-		info["sketch"] = sketch
-	} else {
-		info["sketch"] = nil
+	var weights []float64
+	ask := asked(q, language, info)
+	type asking struct {
+		ch Channel
+		q  any
 	}
-	signature := q.Signature
-	if sketch != nil && strings.TrimSpace(signature) == "" {
-		signature = sketch.Signature
-		info["signature_from_sketch"] = true
-	}
-	if signature != "" {
-		info["signature"] = signature
-	} else {
-		info["signature"] = nil
-	}
-	code, query := strings.TrimSpace(q.Code), strings.TrimSpace(q.Query)
-	if code != "" && e.Emb != nil {
-		text := code
-		if query != "" {
-			text = query + "\n" + code
+	var asks []asking
+	for _, ch := range e.Channels.For(language) {
+		cq, ok := ch.Ask(ask)
+		if !ok {
+			continue
 		}
-		rk, err := r.byVector(ctx, text)
+		asks = append(asks, asking{ch, cq})
+		// what a channel can do without the run's shared state starts now and runs side by side: the model work of
+		// the vector channels and the keyword query
+		switch q := cq.(type) {
+		case string:
+			if kind := ch.Indexes(); kind != nil {
+				cut := 0
+				if _, ok := ch.(code); ok {
+					cut = e.SketchTokens
+				}
+				r.embedAhead(*kind, q, cut)
+			}
+		case keywordQuery:
+			r.keywordAhead(ctx, q)
+		}
+	}
+	for _, a := range asks {
+		ch, cq := a.ch, a.q
+		r.ranked, r.channel = len(rankings), ch
+		rk, err := ch.Rank(ctx, r, cq)
 		if err != nil {
 			return res, err
 		}
-		rankings, names = append(rankings, rk), append(names, "sketch")
+		rankings, names, weights = append(rankings, rk), append(names, ch.Name()), append(weights, ch.Weight())
 	}
-	if query != "" {
-		fq := FTSQuery(q.Query)
-		info["fts_query"] = fq
-		if fq != "" {
-			rk, err := r.byKeyword(ctx, cond, fq)
-			if err != nil {
-				return res, err
-			}
-			rankings, names = append(rankings, rk), append(names, "keyword")
-		}
-		if e.Emb != nil && code == "" {
-			rk, err := r.byVector(ctx, q.Query)
-			if err != nil {
-				return res, err
-			}
-			rankings, names = append(rankings, rk), append(names, "semantic")
-		}
-	}
-	var sq sigQuery
-	sq.params, sq.hasParams, sq.ret, sq.hasRet = ParseSignature(signature)
-	sigScores := map[int64]float64{}
-	var sigOrder []int64
-	if sq.hasParams || sq.hasRet {
-		size := 0
-		for _, rel := range r.releases {
-			n, err := e.ReleaseSize(ctx, rel.id)
-			if err != nil {
-				return res, err
-			}
-			size += n
-		}
-		var sigRows []*Entry
-		if size <= SignatureScanMax || len(rankings) == 0 {
-			all, err := e.entries(ctx, r.rowSQL+" AND s.kind IN ('method','constructor')", r.args...)
-			if err != nil {
-				return res, err
-			}
-			for i := range all {
-				sigRows = append(sigRows, &all[i])
-			}
-		} else {
-			if err := r.admit(ctx, r.pool); err != nil {
-				return res, err
-			}
-			seen := map[int64]bool{}
-			for _, id := range r.pool {
-				if !seen[id] && r.allowed[id] != nil {
-					seen[id] = true
-					sigRows = append(sigRows, r.allowed[id])
-				}
-			}
-			info["signature_scope"] = "candidates"
-		}
-		for _, row := range sigRows {
-			if row.Kind != "method" && row.Kind != "constructor" {
-				continue
-			}
-			if s := signatureScore(sq, row); s >= 0.5 {
-				if _, ok := sigScores[row.ID]; !ok {
-					sigOrder = append(sigOrder, row.ID)
-				}
-				sigScores[row.ID] = s
-				if r.allowed[row.ID] == nil {
-					r.allowed[row.ID] = row
-				}
-			}
-		}
-		rk := slices.Clone(sigOrder)
-		slices.SortStableFunc(rk, func(a, b int64) int { return cmpDesc(sigScores[a], sigScores[b]) })
-		rankings, names = append(rankings, rk[:min(100, len(rk))]), append(names, "signature")
-	}
+	sigScores := r.sigScores
 
 	fused := map[int64]float64{}
 	var order []int64
 	ranks := map[int64]Obj{}
 	rankers := Obj{}
-	for _, n := range names {
-		rankers[n] = weight(n)
+	for i, n := range names {
+		rankers[n] = weights[i]
 	}
 	info["rankers"] = rankers
 	for i, rk := range rankings {
@@ -688,7 +822,7 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 				order = append(order, id)
 				ranks[id] = Obj{}
 			}
-			fused[id] += weight(names[i]) / float64(60+pos)
+			fused[id] += weights[i] / float64(60+pos)
 			ranks[id][names[i]] = pos + 1
 		}
 	}
@@ -751,6 +885,7 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 		info["language_version"] = nil
 	}
 	for _, id := range top {
+		res.Ranks = append(res.Ranks, ranks[id])
 		vs, err := e.VersionsOf(ctx, id)
 		if err != nil {
 			return res, err
@@ -770,32 +905,14 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 		}
 		res.Results = append(res.Results, o)
 	}
-	if r.simQ != nil {
-		exact, err := e.exactCosines(ctx, top, r.simQ)
-		if err != nil {
-			return res, err
+	sims, err := r.label(ctx, top, res.Results)
+	if err != nil {
+		return res, err
+	}
+	for i := range res.Explain { // one per result, in order
+		if m := sims[top[i]]; m != nil {
+			res.Explain[i]["similarities"] = m
 		}
-		best := ""
-		for i, id := range top {
-			c, ok := exact[id]
-			if !ok {
-				continue
-			}
-			sim := float64(c)
-			o := res.Results[i]
-			o["similarity"] = round(sim, 3)
-			label := MatchLabel(sim, LabelMode(o["kind"].(string), code != ""))
-			o["match"] = label
-			if slices.Index(LabelOrder, label) > slices.Index(LabelOrder, best) {
-				best = label
-			}
-		}
-		if best != "" {
-			info["best_match"] = best
-		} else {
-			info["best_match"] = nil
-		}
-		info["similarity_source"] = "embedding"
 	}
 	return res, nil
 }
@@ -803,13 +920,6 @@ func (e *Engine) search(ctx context.Context, rq *request, q Query) (Result, erro
 type factor struct {
 	name string
 	v    float64
-}
-
-func weight(name string) float64 {
-	if w, ok := RankerWeights[name]; ok {
-		return w
-	}
-	return 1
 }
 
 func cmpDesc(a, b float64) int {
@@ -829,28 +939,66 @@ func parsed(lang, v string) *float64 {
 	return nil
 }
 
-// LabelMode tells which thresholds judge an entry: types have their own, members those of the request's mode.
-func LabelMode(kind string, sketch bool) string {
-	switch {
-	case isType(kind):
-		return "type"
-	case sketch:
-		return "sketch"
-	}
-	return "query"
+// vecAsk is one vector channel's query of a search.
+type vecAsk struct {
+	ch   Channel
+	kind index.VectorKind
+	q    []float32
 }
 
-// MatchLabel is how close an entry is to the request, from the cosine of their embeddings: strong, related or weak
-// ("probably not what you are looking for").
-func MatchLabel(similarity float64, mode string) string {
-	t := MatchThresholds[mode]
-	switch {
-	case similarity >= t.Strong:
-		return "strong"
-	case similarity >= t.Related:
-		return "related"
+// label gives each result its labels. Every vector channel that ran judges the result by its own thresholds, from
+// the exact cosine of its query to the entry's vector; an entry without a vector in a channel (no description, no
+// body) gets no label there, which is no information and not a weak match. The result's label is the best one, its
+// similarity the cosine of the channel that gave it, and "channels" names every channel that matched (strong or
+// related). The answer's best_match is the best label of all results: it is weak only when every channel is. It
+// answers each result's cosine per channel, for the explanation.
+func (r *searchRun) label(ctx context.Context, top []int64, results []Obj) (map[int64]Obj, error) {
+	if len(r.asks) == 0 {
+		return nil, nil
 	}
-	return "weak"
+	sims := map[int64]Obj{} // per result, the cosine in each channel: the explanation of the labels
+	best := ""
+	for _, a := range r.asks {
+		exact, err := r.e.exactCosines(ctx, a.kind, top, a.q)
+		if err != nil {
+			return nil, err
+		}
+		for i, id := range top {
+			c, ok := exact[id]
+			if !ok {
+				continue
+			}
+			o := results[i]
+			sim := float64(c)
+			if sims[id] == nil {
+				sims[id] = Obj{}
+			}
+			sims[id][a.ch.Name()] = round(sim, 3)
+			label := a.ch.Thresholds(o["kind"].(string)).Label(sim)
+			had, _ := o["match"].(string)
+			if slices.Index(LabelOrder, label) > slices.Index(LabelOrder, had) {
+				o["match"], o["similarity"] = label, round(sim, 3)
+			}
+			if label != "weak" {
+				m, _ := o["channels"].(Obj)
+				if m == nil {
+					m = Obj{}
+					o["channels"] = m
+				}
+				m[a.ch.Name()] = label
+			}
+			if slices.Index(LabelOrder, label) > slices.Index(LabelOrder, best) {
+				best = label
+			}
+		}
+	}
+	if best != "" {
+		r.info["best_match"] = best
+	} else {
+		r.info["best_match"] = nil
+	}
+	r.info["similarity_source"] = "embedding"
+	return sims, nil
 }
 
 // LanguageFields are the language of the release an entry comes from ("Java 8"), and requires_newer_language when

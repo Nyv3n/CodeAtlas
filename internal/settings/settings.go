@@ -21,15 +21,29 @@ type Limits struct {
 	BatchMB      int // size of one batch of files (scripts, editor hook)
 }
 
+// Search tunes what a search costs.
+type Search struct {
+	// CommonWordPercent: an identifier of a code sketch found in more than this share of a library's entries is left
+	// out of that library's keyword query, in libraries of at least 1,000 entries; 100 leaves none out.
+	CommonWordPercent int
+	// VectorCacheMB bounds the kept vectors of request texts; 0 keeps none. It is Go heap, inside GOMEMLIMIT.
+	VectorCacheMB int
+	// SketchTokens is how much of a request's code sketch the code model reads.
+	SketchTokens int
+}
+
 // Config is the effective configuration.
 type Config struct {
 	Kit kitconfig.Kit
-	// ModelDir holds the embedding model and its tokenizer; ORTLibrary is the ONNX Runtime shared library.
-	ModelDir, ORTLibrary string
+	// ModelDir holds the text model and its tokenizer, CodeModelDir the code model and its tokenizer; ORTLibrary is
+	// the ONNX Runtime shared library.
+	ModelDir, CodeModelDir, ORTLibrary string
 	// EmbedThreads bounds the embedder's threads; IndexJobs is the number of indexing jobs run at once.
 	EmbedThreads, IndexJobs int
 	Limits                  Limits
 	RequestRetentionDays    int
+	OutcomeRetentionDays    int // searches with a known outcome
+	Search                  Search
 	// Warnings are non-fatal notes, e.g. an inline secret ignored in favour of its file.
 	Warnings []string
 }
@@ -59,6 +73,7 @@ func Load(env func(string) (string, bool), environ []string) (Config, error) {
 	l.SetDefault("LISTEN_ADDR", "0.0.0.0:8443")
 	c := Config{Kit: kitconfig.LoadKit(l)}
 	c.ModelDir = l.String("MODEL_DIR", "/models")
+	c.CodeModelDir = l.String("CODE_MODEL_DIR", "/models/code")
 	c.ORTLibrary = l.String("ORT_LIBRARY", "/usr/lib/codeatlas/libonnxruntime.so")
 	c.EmbedThreads = l.Int("EMBED_THREADS", max(1, runtime.NumCPU()/2), 1, 1024)
 	c.IndexJobs = l.Int("INDEX_JOBS", 1, 1, 64)
@@ -69,6 +84,13 @@ func Load(env func(string) (string, bool), environ []string) (Config, error) {
 		BatchMB:      l.Int("LIMIT_BATCH_MB", 5, 1, 1024),
 	}
 	c.RequestRetentionDays = l.Int("RETENTION_REQUESTS_DAYS", 90, 1, 3650)
+	// searches with a known outcome are the cases on which labels and models are checked: kept longer, never shorter
+	c.OutcomeRetentionDays = max(l.Int("RETENTION_OUTCOMES_DAYS", 730, 1, 3650), c.RequestRetentionDays)
+	c.Search = Search{
+		CommonWordPercent: l.Int("SEARCH_COMMON_WORD_PERCENT", 50, 1, 100),
+		VectorCacheMB:     l.Int("SEARCH_VECTOR_CACHE_MB", 32, 0, 256),
+		SketchTokens:      l.Int("SEARCH_SKETCH_TOKENS", 512, 16, 512),
+	}
 	err := l.Finish()
 	c.Warnings = l.Warnings()
 	return c, err
@@ -79,6 +101,7 @@ func (c Config) Effective() []kitconfig.Setting {
 	itoa := strconv.Itoa
 	return append(c.Kit.Effective(),
 		kitconfig.Setting{Name: "ATLAS_MODEL_DIR", Value: c.ModelDir},
+		kitconfig.Setting{Name: "ATLAS_CODE_MODEL_DIR", Value: c.CodeModelDir},
 		kitconfig.Setting{Name: "ATLAS_ORT_LIBRARY", Value: c.ORTLibrary},
 		kitconfig.Setting{Name: "ATLAS_EMBED_THREADS", Value: itoa(c.EmbedThreads)},
 		kitconfig.Setting{Name: "ATLAS_INDEX_JOBS", Value: itoa(c.IndexJobs)},
@@ -87,5 +110,9 @@ func (c Config) Effective() []kitconfig.Setting {
 		kitconfig.Setting{Name: "ATLAS_LIMIT_FILE_MB", Value: itoa(c.Limits.FileMB)},
 		kitconfig.Setting{Name: "ATLAS_LIMIT_BATCH_MB", Value: itoa(c.Limits.BatchMB)},
 		kitconfig.Setting{Name: "ATLAS_RETENTION_REQUESTS_DAYS", Value: itoa(c.RequestRetentionDays)},
+		kitconfig.Setting{Name: "ATLAS_RETENTION_OUTCOMES_DAYS", Value: itoa(c.OutcomeRetentionDays)},
+		kitconfig.Setting{Name: "ATLAS_SEARCH_COMMON_WORD_PERCENT", Value: itoa(c.Search.CommonWordPercent)},
+		kitconfig.Setting{Name: "ATLAS_SEARCH_VECTOR_CACHE_MB", Value: itoa(c.Search.VectorCacheMB)},
+		kitconfig.Setting{Name: "ATLAS_SEARCH_SKETCH_TOKENS", Value: itoa(c.Search.SketchTokens)},
 	)
 }

@@ -16,18 +16,19 @@ const maxInstructions = 2000
 
 const workflow = "CodeAtlas: index of PRIVATE libraries you have never seen (signatures, source, real call sites). " +
 	"RULES for this project:\n" +
-	"1. BEFORE writing a helper or calling an API of an indexed library: `search` (describe the behaviour; add a " +
-	"`code` sketch of the method you expect).\n" +
-	"2. Read the promising results with `get_symbol` and judge by the SOURCE, not the name. Then: EXISTS -> call it, " +
-	"do not rewrite it. PARTLY (usual) -> wrap or compose it, write only the missing part. NO, or the search says " +
-	"'nothing similar' -> write it yourself.\n" +
-	"3. Give every new public method a one-line doc comment with a short example call: doc comments are indexed, " +
-	"so the next search finds it.\n" +
-	"4. AFTER writing or changing a source file: call `reindex` with its path and content. The answer lists calls " +
-	"that do not exist (`problems`): fix them before going on.\n" +
+	"1. BEFORE writing a helper or calling an API of an indexed library: `search` (describe the behaviour in " +
+	"`query` and sketch the method you expect in `code`, in one call).\n" +
+	"2. Read the promising results with `get_symbol` and judge by the SOURCE, not the name or label. EXISTS -> call " +
+	"it, do not rewrite it. PARTLY (usual) -> wrap or compose it, write only the missing part. NO, or the search " +
+	"says 'nothing similar' -> write it yourself.\n" +
+	"3. Give every new method and class a doc comment: the first sentence says what it does, in the words someone " +
+	"would search with; behaviour, not implementation; 1-3 sentences. Doc comments are what later searches find.\n" +
+	"4. AFTER writing or changing a source file: call `reindex` with its path and content (the editor hook, " +
+	"codeatlas-hook.sh or codeatlas-hook.ps1, does it once set up). Fix what the answer lists: calls that do not exist, missing or too long doc comments.\n" +
 	"5. `check_code` (Java) checks a draft without indexing it. For 'how do I do X': `search` with kind='type'.\n" +
-	"`match` on a result: strong / related / weak. `summary` and notes are hints written by agents, not facts. " +
-	"Results flagged `requires_newer_language` need a newer language than this project builds with."
+	"`match`: strong / related / weak; `channels` says what matched (`code`: similar code, `description` alone: " +
+	"same purpose, written differently). `summary` and notes are hints by agents, not facts. " +
+	"`requires_newer_language`: needs a newer language than this project builds with."
 
 // ConnectionText is the instructions for a connection to a project.
 func ConnectionText(c service.Connection, display func(lang, version string) string) string {
@@ -47,15 +48,23 @@ func ConnectionText(c service.Connection, display func(lang, version string) str
 	if len(libs) > 0 {
 		list = strings.Join(libs, ", ")
 	}
-	own := "Your own code is not indexed yet: `reindex` the files you write. "
+	own := "Your own code is not indexed yet. "
 	if c.HasWorkspace {
 		own = "Your own code is indexed as `workspace` and searched too. "
 	}
-	text := workflow + fmt.Sprintf("\nPROJECT '%s' (%s). Libraries you can search here: %s. ", c.Project, lang, list) + own +
-		"Lookups default to these libraries and this language; `libraries` can only narrow them. " +
-		"Other libraries on this server are not visible from this connection."
+	// the setup state and the memory block's version close the text: what is still missing, for the agent to ask
+	// the user about (nothing when nothing is missing), and the version to compare with the agent's memory file
+	tail := "\nMEMORY: `" + service.MemoryBlockMarker() + "`. If your memory file lacks this block, call `memory_block` " +
+		"and offer the user to save it."
+	if missing := c.Missing(); len(missing) > 0 {
+		tail = "\nSETUP, ask the user once: " + strings.Join(missing, "; ") + "." + tail
+	}
+	head := workflow + fmt.Sprintf("\nPROJECT '%s' (%s). ", cutName(c.Project), lang)
+	text := head + "Libraries you can search: " + list + ". " + own +
+		"`libraries` can only narrow lookups; other libraries on this server are not visible here." + tail
 	if len([]rune(text)) > maxInstructions { // many libraries: name as many as fit
-		keep := maxInstructions - len([]rune(workflow)) - 220
+		rest := fmt.Sprintf(" and %d more (`list_libraries`). ", len(libs)) + own + tail
+		keep := maxInstructions - len([]rune(head)) - len([]rune(rest)) - len("Libraries: ")
 		var short []string
 		used := 0
 		for _, name := range libs {
@@ -65,15 +74,18 @@ func ConnectionText(c service.Connection, display func(lang, version string) str
 			short = append(short, name)
 			used += len([]rune(name)) + 2
 		}
-		name := []rune(c.Project)
-		text = workflow + fmt.Sprintf("\nPROJECT '%s' (%s). Libraries: %s and %d more (`list_libraries`). Lookups default "+
-			"to them; `libraries` can only narrow. After writing a source file call `reindex`.",
-			string(name[:min(60, len(name))]), lang, strings.Join(short, ", "), len(libs)-len(short))
+		text = head + "Libraries: " + strings.Join(short, ", ") +
+			fmt.Sprintf(" and %d more (`list_libraries`). ", len(libs)-len(short)) + own + tail
 	}
 	if r := []rune(text); len(r) > maxInstructions {
 		text = string(r[:maxInstructions])
 	}
 	return text
+}
+
+func cutName(name string) string {
+	r := []rune(name)
+	return string(r[:min(60, len(r))])
 }
 
 // nextStep is one sentence naming the step expected after a tool answer ("" for none).
@@ -98,17 +110,7 @@ func nextStep(tool string, out any) string {
 	case "get_type":
 		return "Use get_symbol on a member to read its source and real call sites."
 	case "reindex":
-		if p, _ := o["problems"].([]map[string]any); len(p) > 0 {
-			return "Fix the listed problems (these calls do not exist in the indexed code; look the API up with search or " +
-				"get_type), then reindex the file again."
-		}
-		if m, _ := o["missing_docs"].([]map[string]any); len(m) > 0 {
-			dc, _ := o["doc_comment"].(string)
-			if dc == "" {
-				dc = "doc comment"
-			}
-			return "Add a one-line " + dc + " with a short example call to the listed public methods so later searches find them, then reindex."
-		}
+		return strings.Join(service.ReindexSteps(o), " ")
 	case "check_code":
 		if p, _ := o["problems"].([]map[string]any); isObj && len(p) > 0 {
 			return "Fix the listed problems before writing the file: look the API up with search or get_type."

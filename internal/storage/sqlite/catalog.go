@@ -282,3 +282,13 @@ func (st *Store) SetOwner(ctx context.Context, tx *sql.Tx, library, owner int64)
 	_, err := tx.ExecContext(ctx, `DELETE FROM grants WHERE library_id = ? AND account_id = ?`, library, owner)
 	return err
 }
+
+// Undocumented counts a library's public and protected methods, constructors and types, and those among them
+// without any description: no doc comment prose and no submitted description (an empty description vector). Such
+// an entry is found by its code, keywords and signature only. Entries still waiting for their vector are not counted.
+func (st *Store) Undocumented(ctx context.Context, library int64) (missing, total int, err error) {
+	err = st.db.R.QueryRowContext(ctx, `SELECT COALESCE(SUM(length(v.vec) = 0), 0), COUNT(*) FROM vectors v
+		JOIN symbols s ON s.id = v.symbol_id WHERE v.lib_id = ? AND v.channel = 'description'
+		AND s.visibility IN ('public','protected') AND s.kind <> 'field'`, library).Scan(&missing, &total)
+	return missing, total, err
+}

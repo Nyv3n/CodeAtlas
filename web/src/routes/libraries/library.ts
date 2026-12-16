@@ -38,6 +38,8 @@ export interface LibraryView {
   created_at: number;
   source_link: SourceLink | null;
   releases: Release[];
+  /** Detail only: entries that count for the description search, and those without any description. */
+  docs?: { entries: number; undocumented: number };
 }
 
 export interface Grant extends Person {

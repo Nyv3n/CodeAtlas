@@ -14,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	"codeatlas/internal/domain"
-	"codeatlas/internal/embed"
 	"codeatlas/internal/index"
 	"codeatlas/internal/search"
 	"codeatlas/internal/settings"
@@ -43,10 +42,13 @@ type RetrievalStore interface {
 	LibraryLanguage(ctx context.Context, id int64) (string, error)
 	GrantOf(ctx context.Context, library, account int64) (*domain.GrantLevel, error)
 	Workspace(ctx context.Context, project, account int64) (int64, error)
+	HookSeen(ctx context.Context, project, account int64) (bool, error)
 	CreateWorkspace(ctx context.Context, tx *sql.Tx, account, project int64, language string, now int64) (int64, error)
 	InTx(ctx context.Context, f func(*sql.Tx) error) error
 	LogRequest(ctx context.Context, r domain.Request) (int64, error)
 	RecentSearches(ctx context.Context, account, project, since int64, limit int) ([]domain.Request, error)
+	Reads(ctx context.Context, account, project, since int64) ([]domain.Read, error)
+	SaveOutcome(ctx context.Context, o domain.Outcome) (bool, error)
 	AddNote(ctx context.Context, n domain.Note) (int64, error)
 }
 
@@ -56,8 +58,9 @@ type Retrieval struct {
 	St     RetrievalStore
 	Engine *search.Engine
 	Index  index.DB
-	Emb    embed.Embedder
-	Limits settings.Limits
+	// Vectors are the vector kinds made for indexed entries.
+	Vectors index.Vectors
+	Limits  settings.Limits
 	// Scope resolves a member's scope in a project (ErrNotFound when it is not theirs to use); project 0 is
 	// everything the member may read.
 	Scope func(ctx context.Context, m domain.Member, project int64) (search.Scope, error)
@@ -172,6 +175,13 @@ func (r *Retrieval) log(ctx context.Context, c Caller, l logged, out any, ms flo
 		req.NResults, req.Results = len(top), jsonText(top)
 	} else {
 		verdict = outcome(l.tool, out)
+		// a read: which entry the agent opened. The outcome of a later edit tells from it whether a result was
+		// looked at before it was used or passed over.
+		if o, ok := out.(search.Obj); ok && l.tool == "get_symbol" && errMsg == "" {
+			if fqn, _ := o["fqn"].(string); fqn != "" {
+				req.NResults, req.Results = 1, jsonText([]search.Obj{{"fqn": fqn}})
+			}
+		}
 	}
 	if verdict != "" {
 		req.Verdict = &verdict
@@ -190,7 +200,15 @@ func cutRunes(s string, n int) string {
 	return string([]rune(s)[:n])
 }
 
-// searchOutcome is the verdict, best similarity and compact top results of a search answer.
+// resultRanks is the key under which a search hands its per-result channel ranks to the log; maxLoggedResults is
+// how many results of a search are logged: all a search can return, so that "was in the returned list" can be
+// answered later.
+const (
+	resultRanks      = "result_ranks"
+	maxLoggedResults = 30
+)
+
+// searchOutcome is the verdict, best similarity and compact results of a search answer.
 func searchOutcome(out any, info search.Obj) (string, *float64, []search.Obj) {
 	var res []search.Obj
 	note := false
@@ -201,6 +219,7 @@ func searchOutcome(out any, info search.Obj) (string, *float64, []search.Obj) {
 	case []search.Obj:
 		res = o
 	}
+	ranks, _ := info[resultRanks].([]search.Obj)
 	top := []search.Obj{}
 	var best *float64
 	for i, x := range res {
@@ -208,14 +227,17 @@ func searchOutcome(out any, info search.Obj) (string, *float64, []search.Obj) {
 			v := s
 			best = &v
 		}
-		if i >= 10 {
+		if i >= maxLoggedResults {
 			continue
 		}
 		t := search.Obj{}
-		for _, k := range []string{"fqn", "kind", "library", "similarity", "match", "score"} {
+		for _, k := range []string{"fqn", "kind", "library", "similarity", "match", "channels", "score"} {
 			if v, ok := x[k]; ok && v != nil {
 				t[k] = v
 			}
+		}
+		if i < len(ranks) && len(ranks[i]) > 0 {
+			t["ranks"] = ranks[i] // how it was found: its rank in every channel
 		}
 		top = append(top, t)
 	}
@@ -293,6 +315,7 @@ func (r *Retrieval) Search(ctx context.Context, c Caller, a SearchArgs) (any, se
 			for k, v := range res.Info {
 				info[k] = v
 			}
+			info[resultRanks] = res.Ranks
 			if len(res.Results) > 0 && res.BestMatch() == "weak" {
 				return search.Obj{"note": NothingSimilar, "results": res.Results}, nil
 			}
@@ -461,6 +484,9 @@ func (r *Retrieval) maintainable(ctx context.Context, sc search.Scope, m domain.
 	if err != nil {
 		return e, err
 	}
+	if e.Alias == domain.WorkspaceAlias {
+		return e, nil // the member's own working copy of the project: theirs to describe, as it is theirs to index
+	}
 	ok, err := r.canMaintain(ctx, m, e.LibraryID)
 	if err != nil {
 		return e, err
@@ -535,7 +561,7 @@ func (r *Retrieval) SubmitDescriptions(ctx context.Context, c Caller, library st
 				d.Text = strings.TrimSpace(d.Text)
 				rows = append(rows, d)
 			}
-			n, err := index.SetSummaries(ctx, r.Index, r.Emb, e.LibraryID, rows, &m.ID, cutRunes(model, 80), r.now())
+			n, err := index.SetSummaries(ctx, r.Index, r.Vectors, e.LibraryID, rows, &m.ID, cutRunes(model, 80), r.now())
 			if err != nil {
 				return nil, err
 			}
@@ -593,6 +619,26 @@ type Connection struct {
 	Project, Language, LanguageVersion string
 	Libraries                          []ConnLibrary
 	HasWorkspace                       bool
+	HookSeen                           bool // a file has arrived through the editor hook
+}
+
+// Missing is the setup state: what the project still lacks, each as a question the agent puts to the user. Empty
+// when nothing is missing; the agent then asks nothing.
+func (c Connection) Missing() []string {
+	var out []string
+	if len(c.Libraries) == 0 {
+		out = append(out, "no libraries attached (which should it see?)")
+	}
+	if c.LanguageVersion == "" {
+		out = append(out, "no language version set")
+	}
+	if !c.HasWorkspace {
+		out = append(out, "own code not indexed (index it? if yes, which methods?)")
+	}
+	if !c.HookSeen {
+		out = append(out, "editor hook never used (set it up?)")
+	}
+	return out
 }
 
 // ProjectOf resolves a project slug for a caller; ErrNoScope when the member may not use it, whether it exists or not.
@@ -640,6 +686,9 @@ func (r *Retrieval) Connection(ctx context.Context, c Caller) (Connection, error
 			}
 		}
 		out.Libraries = append(out.Libraries, l)
+	}
+	if out.HookSeen, err = r.St.HookSeen(ctx, c.ProjectID, c.AccountID); err != nil {
+		return Connection{}, err
 	}
 	return out, nil
 }

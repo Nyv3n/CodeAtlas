@@ -31,6 +31,7 @@ func (h Projects) Register(mux *http.ServeMux) {
 	httpx.HandleFunc(mux, "DELETE /api/v1/projects/{id}/members/{member}", handle(h.unshare))
 	httpx.HandleFunc(mux, "GET /api/v1/projects/{id}/credentials", handle(h.connections))
 	httpx.HandleFunc(mux, "POST /api/v1/projects/{id}/credentials", handle(h.issueConnection))
+	httpx.HandleFunc(mux, "GET /api/v1/projects/{id}/outcomes", handle(h.outcomes))
 	httpx.HandleFunc(mux, "GET /api/v1/indexing-tokens", handle(h.indexingTokens))
 	httpx.HandleFunc(mux, "POST /api/v1/indexing-tokens", handle(h.issueIndexing))
 	httpx.HandleFunc(mux, "DELETE /api/v1/credentials/{id}", handle(h.revoke))
@@ -237,6 +238,24 @@ func (h Projects) connections(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	list(w, cs, "")
+	return nil
+}
+
+// outcomes answers the caller's own searches with a known outcome in a project: the numbers and the rejections.
+func (h Projects) outcomes(w http.ResponseWriter, r *http.Request) error {
+	m, err := caller(h.C, r)
+	if err != nil {
+		return err
+	}
+	id, err := pathID(r, "id", errNoProject)
+	if err != nil {
+		return err
+	}
+	v, err := h.C.Outcomes(r.Context(), m, id)
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, v)
 	return nil
 }
 

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Nyv3n/webmcp-kit/audit"
@@ -76,8 +77,9 @@ type Options struct {
 	Ready []func(context.Context) error
 	// Now is the clock (default time.Now).
 	Now func() time.Time
-	// Embedder embeds entries and requests (nil: keyword and signature ranking only).
-	Embedder embed.Embedder
+	// Embedder is the text model, for descriptions and plain-language requests; CodeEmbedder the code model, for
+	// method bodies, code sketches and requests against bodies. Without one, its channels are left out.
+	Embedder, CodeEmbedder embed.Embedder
 	// ForgeClient replaces the egress-guarded client for Git hosts (tests only; nil in the service).
 	ForgeClient *http.Client
 }
@@ -171,7 +173,7 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	}
 	atlas := sqlite.NewStore(a.DB)
 	catalog := &service.Catalog{St: atlas, Audit: a.Audit, Now: o.Now}
-	creds := &service.Credentials{Projects: &service.Projects{Catalog: catalog, St: atlas}, Tokens: a.Tokens, PublicURL: base}
+	creds := &service.Credentials{Projects: &service.Projects{Catalog: catalog, St: atlas, OutcomeDays: c.OutcomeRetentionDays}, Tokens: a.Tokens, PublicURL: base}
 	a.creds = creds
 	oauth, err := oauthas.New(st.OAuth, oauthas.Options{Issuer: base, ResourceFor: atlasmcp.ResourceFor,
 		Scopes: []string{atlasmcp.Scope}, StaticClients: []oauthas.StaticClient{ScriptClient},
@@ -211,16 +213,17 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 	rest.Libraries{C: catalog}.Register(mux)
 	rest.Projects{C: creds}.Register(mux)
 	ix := index.DB{Tx: a.DB, R: a.DB.R}
-	a.Jobs = &service.Jobs{St: atlas, Index: ix, Emb: o.Embedder, Limits: c.Limits, Dir: filepath.Join(k.DataDir, "jobs"),
+	vectors := index.NewVectors(o.Embedder, o.CodeEmbedder)
+	a.Jobs = &service.Jobs{St: atlas, Index: ix, Vectors: vectors, Limits: c.Limits, Dir: filepath.Join(k.DataDir, "jobs"),
 		Log: a.Log, Now: o.Now}
 	forge := &service.Forge{St: atlas, Catalog: catalog, Jobs: a.Jobs, Box: box, Client: o.ForgeClient}
 	a.Jobs.Fetch = forge
-	indexing := &service.Indexing{Cred: creds, Jobs: a.Jobs, Index: ix, Emb: o.Embedder, Now: o.Now}
+	indexing := &service.Indexing{Cred: creds, Jobs: a.Jobs, Index: ix, Vectors: vectors, Now: o.Now}
 	rest.Sources{C: creds, F: forge}.Register(mux)
 	if err := a.Jobs.Start(context.Background(), c.IndexJobs); err != nil {
 		return err
 	}
-	a.house = &service.Housekeeping{St: atlas, RequestDays: c.RequestRetentionDays, Log: a.Log, Now: o.Now,
+	a.house = &service.Housekeeping{St: atlas, RequestDays: c.RequestRetentionDays, OutcomeDays: c.OutcomeRetentionDays, Log: a.Log, Now: o.Now,
 		Kit: []func(context.Context) error{
 			func(ctx context.Context) error {
 				return a.Audit.Sweep(ctx, time.Duration(k.AuditRetentionDays)*24*time.Hour)
@@ -230,14 +233,33 @@ func (a *App) wire(c settings.Config, o Options, box *secretbox.Box) error {
 		}}
 	hctx, stop := context.WithCancel(context.Background())
 	a.stop, a.done = stop, make(chan struct{})
-	go func() { defer close(a.done); a.house.Every(hctx, HousekeepingInterval) }()
+	go func() {
+		defer close(a.done)
+		// vectors an older version made, or that a stopped job left out, are made in the background
+		var stale sync.WaitGroup
+		stale.Go(func() {
+			index.EmbedStale(hctx, ix, vectors, func(lib int64, n int, err error) {
+				if err != nil {
+					a.Log.Error("making missing vectors failed", "library", lib, "error", err.Error())
+					return
+				}
+				a.Log.Info("made missing vectors", "library", lib, "entries", n)
+			})
+		})
+		a.house.Every(hctx, HousekeepingInterval)
+		stale.Wait()
+	}()
 	rest.Index{C: creds, Ix: indexing, Limits: c.Limits}.Register(mux)
 	rest.Uploads{C: creds, Ix: indexing}.Register(mux)
 	rest.RegisterFallback(mux)
 	oauth.Routes(mux)
 	oauth.API(mux, handlers.OAuthCaller)
-	retrieval := &service.Retrieval{St: atlas, Engine: search.New(a.DB.R, o.Embedder),
-		Index: index.DB{Tx: a.DB, R: a.DB.R}, Emb: o.Embedder, Limits: c.Limits, Now: o.Now,
+	engine := search.New(a.DB.R, vectors)
+	engine.CommonWordShare = float64(c.Search.CommonWordPercent) / 100
+	engine.SketchTokens = c.Search.SketchTokens
+	engine.SetRequestCache(c.Search.VectorCacheMB << 20)
+	retrieval := &service.Retrieval{St: atlas, Engine: engine,
+		Index: index.DB{Tx: a.DB, R: a.DB.R}, Vectors: vectors, Limits: c.Limits, Now: o.Now,
 		Scope: func(ctx context.Context, m domain.Member, project int64) (search.Scope, error) {
 			if project == 0 {
 				return atlas.ReadableScope(ctx, m)

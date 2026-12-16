@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 
-	"codeatlas/internal/embed"
 	"codeatlas/internal/index"
 )
 
@@ -27,17 +26,34 @@ func inputf(format string, args ...any) error { return InputError(fmt.Sprintf(fo
 
 // Engine runs retrieval over the index database's read pool.
 type Engine struct {
-	DB  *sql.DB
-	Emb embed.Embedder // nil: keyword and signature ranking only
-	vec vectorCache
+	DB *sql.DB
+	// Channels chooses the channels of a search by language.
+	Channels Registry
+	// CommonWordShare: an identifier of a code sketch found in more than this share of a library's entries is left
+	// out of that library's keyword query, in libraries of at least CommonWordMin entries; 0 or 1 leaves none out. The query's own words are never left out.
+	CommonWordShare float64
+	// CommonWordMin is the smallest library, in entries, to which CommonWordShare applies (CommonWordMinEntries).
+	CommonWordMin int
+	// SketchTokens cuts the code sketch of a request at this many tokens before the code model reads it; 0 is the
+	// model's input length. Indexed method bodies are not affected.
+	SketchTokens int
+	vec          vectorCache
+
+	reqMu sync.Mutex
+	req   *requestCache // vectors of request texts; nil: none kept
+
+	wordMu sync.Mutex
+	words  map[wordKey]int64
 
 	sizeMu sync.Mutex
 	sizes  map[int64][2]int64 // release id → {index_gen of its library, entry count}
 }
 
-// New returns an engine over the read pool db.
-func New(db *sql.DB, emb embed.Embedder) *Engine {
-	return &Engine{DB: db, Emb: emb, vec: newVectorCache(), sizes: map[int64][2]int64{}}
+// New returns an engine over the read pool db with the default channels over the given vector kinds (none: keyword
+// and signature only).
+func New(db *sql.DB, vs index.Vectors) *Engine {
+	return &Engine{DB: db, Channels: Registry{Default: DefaultChannels(vs)}, vec: newVectorCache(), sizes: map[int64][2]int64{},
+		words: map[wordKey]int64{}, CommonWordMin: CommonWordMinEntries}
 }
 
 // Entry is one entry as a lookup reads it: the symbol and the release it is read from.

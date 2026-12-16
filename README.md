@@ -133,8 +133,17 @@ scripts/setup.ps1                      # or sh scripts/setup.sh
 ```
 
 `restore` refuses a data directory that already holds a database. Request history is kept 90 days
-(`ATLAS_RETENTION_REQUESTS_DAYS`), the audit log 365 days (`ATLAS_AUDIT_RETENTION_DAYS`); older entries are deleted at
+(`ATLAS_RETENTION_REQUESTS_DAYS`), searches with a known outcome 730 days (`ATLAS_RETENTION_OUTCOMES_DAYS`), the audit
+log 365 days (`ATLAS_AUDIT_RETENTION_DAYS`); older entries are deleted at
 start and every hour.
+
+Three settings tune what a search costs; the defaults are the measured ones:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ATLAS_SEARCH_VECTOR_CACHE_MB` | 32 | Memory for the vectors of request texts (queries and code sketches), kept per model and exact text, least recently used out first. The same text is then not read by a model again. It changes no result. 0 keeps none. The memory is part of the Go heap (`GOMEMLIMIT`). |
+| `ATLAS_SEARCH_COMMON_WORD_PERCENT` | 50 | An identifier of a code sketch that occurs in more than this share of a library's entries is left out of that library's keyword query; the words of the query itself always stay. Only libraries with at least 1,000 entries are affected. 100 leaves none out. It makes sketch searches cheaper in large libraries; such identifiers carry next to no weight in the keyword ranking. |
+| `ATLAS_SEARCH_SKETCH_TOKENS` | 512 | How much of a request's code sketch the code model reads (16 to 512 tokens). Indexed method bodies are always read to 512. A lower value is faster for long sketches and ranks them less well. |
 
 ## If something goes wrong
 
