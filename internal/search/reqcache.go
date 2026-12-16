@@ -174,8 +174,14 @@ func (e *Engine) wordCount(ctx context.Context, lib, gen int64, word string) (in
 	return n, nil
 }
 
+// CommonWordMinEntries is the smallest library in which sketch identifiers are left out as common. In a small
+// library a share says little (a word in 40 of 70 entries can still tell them apart), and scoring all of its
+// entries costs next to nothing.
+const CommonWordMinEntries = 1000
+
 // telling splits the identifiers' words of a code sketch into those worth a keyword query in a library and the
-// common ones: a word found in more than CommonWordShare of the library's entries. BM25 gives such a word next to
+// common ones: a word found in more than CommonWordShare of the library's entries, in a library of at least
+// CommonWordMin entries. BM25 gives such a word next to
 // no weight, and every entry that holds it has to be scored.
 func (e *Engine) telling(ctx context.Context, lib, gen int64, words []string) (kept, common []string, err error) {
 	if e.CommonWordShare <= 0 || e.CommonWordShare >= 1 || len(words) == 0 {
@@ -184,6 +190,9 @@ func (e *Engine) telling(ctx context.Context, lib, gen int64, words []string) (k
 	total, err := e.wordCount(ctx, lib, gen, "")
 	if err != nil {
 		return nil, nil, err
+	}
+	if total < int64(e.CommonWordMin) {
+		return words, nil, nil
 	}
 	for _, w := range words {
 		q := FTSQuery(w)

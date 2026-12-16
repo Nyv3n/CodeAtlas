@@ -30,8 +30,10 @@ type Engine struct {
 	// Channels chooses the channels of a search by language.
 	Channels Registry
 	// CommonWordShare: an identifier of a code sketch found in more than this share of a library's entries is left
-	// out of that library's keyword query; 0 or 1 leaves none out. The query's own words are never left out.
+	// out of that library's keyword query, in libraries of at least CommonWordMin entries; 0 or 1 leaves none out. The query's own words are never left out.
 	CommonWordShare float64
+	// CommonWordMin is the smallest library, in entries, to which CommonWordShare applies (CommonWordMinEntries).
+	CommonWordMin int
 	// SketchTokens cuts the code sketch of a request at this many tokens before the code model reads it; 0 is the
 	// model's input length. Indexed method bodies are not affected.
 	SketchTokens int
@@ -51,7 +53,7 @@ type Engine struct {
 // and signature only).
 func New(db *sql.DB, vs index.Vectors) *Engine {
 	return &Engine{DB: db, Channels: Registry{Default: DefaultChannels(vs)}, vec: newVectorCache(), sizes: map[int64][2]int64{},
-		words: map[wordKey]int64{}}
+		words: map[wordKey]int64{}, CommonWordMin: CommonWordMinEntries}
 }
 
 // Entry is one entry as a lookup reads it: the symbol and the release it is read from.

@@ -24,7 +24,7 @@ type Limits struct {
 // Search tunes what a search costs.
 type Search struct {
 	// CommonWordPercent: an identifier of a code sketch found in more than this share of a library's entries is left
-	// out of that library's keyword query; 100 leaves none out.
+	// out of that library's keyword query, in libraries of at least 1,000 entries; 100 leaves none out.
 	CommonWordPercent int
 	// VectorCacheMB bounds the kept vectors of request texts; 0 keeps none. It is Go heap, inside GOMEMLIMIT.
 	VectorCacheMB int
@@ -87,9 +87,7 @@ func Load(env func(string) (string, bool), environ []string) (Config, error) {
 	// searches with a known outcome are the cases on which labels and models are checked: kept longer, never shorter
 	c.OutcomeRetentionDays = max(l.Int("RETENTION_OUTCOMES_DAYS", 730, 1, 3650), c.RequestRetentionDays)
 	c.Search = Search{
-		// 100 until the eval suites have seen a lower share: at 50 one demo case of 352 measured cases ranked lower
-		// (operations section 12)
-		CommonWordPercent: l.Int("SEARCH_COMMON_WORD_PERCENT", 100, 1, 100),
+		CommonWordPercent: l.Int("SEARCH_COMMON_WORD_PERCENT", 50, 1, 100),
 		VectorCacheMB:     l.Int("SEARCH_VECTOR_CACHE_MB", 32, 0, 256),
 		SketchTokens:      l.Int("SEARCH_SKETCH_TOKENS", 512, 16, 512),
 	}
